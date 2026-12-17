@@ -336,6 +336,34 @@ export function applyMenu(existing, parsed, mode) {
   return { sizes, items, toppings: mergeToppings(existing.toppings ?? [], parsed.toppings ?? [], 'append') };
 }
 
+/**
+ * 匯入前的比對：每個檔案品項標上「新增／更新／不變」，取代模式另外列出會被拿掉的品項。
+ * existing、parsed 都是 { sizes, items }；價格依規格名稱對應。
+ */
+export function diffMenu(existing, parsed, mode) {
+  const ex = existing ?? { sizes: [], items: [] };
+  const priceOf = (it, sizes, label) => { const i = sizes.indexOf(label); return i >= 0 ? (it.p[i] ?? null) : null; };
+  const rows = parsed.items.map((it) => {
+    const hit = ex.items.find((x) => x.n === it.n);
+    if (!hit) return { ...it, status: 'new' };
+    const changes = [];
+    parsed.sizes.forEach((s, i) => {
+      const nv = it.p[i] ?? null;
+      const ov = priceOf(hit, ex.sizes, s);
+      if (nv != null && nv !== ov) changes.push({ size: s, from: ov, to: nv });
+    });
+    const catChanged = !!it.c && it.c !== (hit.c ?? '');
+    return { ...it, status: changes.length || catChanged ? 'update' : 'same', changes, oldCat: catChanged ? (hit.c ?? '') : undefined };
+  });
+  const names = new Set(parsed.items.map((i) => i.n));
+  const removed = mode === 'replace' ? ex.items.filter((i) => !names.has(i.n)).map((i) => i.n) : [];
+  return { rows, removed };
+}
+
+/** 從檔名猜店名：「華得來沙鹿店菜單.csv」→「華得來沙鹿店」。 */
+export const shopNameFromFile = (filename) => String(filename ?? '')
+  .replace(/\.[^.]+$/, '').replace(/[-_ ]*菜單$/, '').replace(/^菜單[-_ ]*/, '').trim().slice(0, 60);
+
 const csvCell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 /** 匯出菜單成 CSV（與匯入格式相同，加料放在下方「加料」區段）；開頭加 BOM 讓 Excel 正確顯示中文。 */

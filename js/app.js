@@ -2,10 +2,10 @@ import { createBackend, AdminError } from './backend.js';
 import {
   SUGAR_OPTIONS, ICE_OPTIONS, esc, formatPrice, aggregate, totalOf, expectedPeople, groupByUnit, pendingPeople,
   drinkLabel, summaryText, detailText, favsFor, sheetHTML, parseMenu, parseToppingsText, mergeToppings, applyMenu,
-  parseRoster, mergeRoster, readTextFile, menuToCSV, splitMenuSections, rosterToCSV,
+  parseRoster, mergeRoster, readTextFile, menuToCSV, splitMenuSections, rosterToCSV, diffMenu, shopNameFromFile,
   KIND_ICON, KIND_LABEL, KIND_UNIT, kindOf, emojiFor, sessionShopIds, orderShopId, groupByShop, countText,
 } from './logic.js';
-import { photoFor } from './photos.js';
+import { photoFor, PHOTO_SETS } from './photos.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
@@ -38,7 +38,7 @@ const S = {
   modal: null,
   armed: null,
   busy: false,
-  menu: { selId: null, draft: null, dirty: false, newName: '', newPhone: '', newKind: 'drink', filter: '', topPaste: '' },
+  menu: { selId: null, draft: null, dirty: false, newName: '', newPhone: '', newKind: 'drink', filter: '', cat: '', noPhoto: false, topPaste: '' },
   roster: { draft: null, dirty: false, newUnit: '', add: {} },
 };
 
@@ -439,6 +439,9 @@ function tileHtml(name, kind, shopName = '') {
   if (!src) return `<span class="emo" aria-hidden="true">${emoji}</span>`;
   return `<img class="photo" loading="lazy" decoding="async" alt="" src="${esc(src)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emo',textContent:'${emoji}'}))">`;
 }
+// 這家店有沒有照片組（js/photos.js）
+const shopHasPhotos = (shopName) => !!shopName && PHOTO_SETS.some((p) => shopName.includes(p.shop));
+const NO_CAT = '\u0000none';
 // 店家磚：菜單裡第一個有照片的品項；都沒有照片就用 emoji
 const shopTile = (shop) => tileHtml(shop.items.find((i) => photoFor(shop.name, i.n))?.n ?? shop.name, kindOf(shop), shop.name);
 
@@ -487,7 +490,16 @@ function viewMenu() {
   const m = S.menu;
   const d = m.draft;
   const k = m.filter.trim().toLowerCase();
-  const visible = d ? d.items.map((it, idx) => ({ it, idx })).filter(({ it }) => !k || it.n.toLowerCase().includes(k)) : [];
+  const hasSet = !!d && shopHasPhotos(d.name);
+  const withPhoto = d && hasSet ? d.items.filter((i) => photoFor(d.name, i.n)).length : 0;
+  const cats = d ? [...new Set(d.items.map((i) => i.c).filter(Boolean))] : [];
+  const uncat = d ? d.items.filter((i) => !i.c).length : 0;
+  if (m.cat && m.cat !== NO_CAT && !cats.includes(m.cat)) m.cat = '';
+  const visible = d ? d.items.map((it, idx) => ({ it, idx })).filter(({ it }) =>
+    (!k || it.n.toLowerCase().includes(k))
+    && (!m.cat || (m.cat === NO_CAT ? !it.c : it.c === m.cat))
+    && (!m.noPhoto || !photoFor(d.name, it.n))) : [];
+  const catChip = (v, label, n) => `<button type="button" class="chip ${m.cat === v ? 'on' : ''}" data-act="menuCat" data-v="${esc(v)}" aria-pressed="${m.cat === v}">${esc(label)}<small> ${n}</small></button>`;
   return `<section class="card">
       <h3>店家（飲料店、餐點店）</h3>
       ${shops.length ? `<select data-change="menuShop" aria-label="選擇店家">${shops.map((s) => `<option value="${esc(s.id)}" ${s.id === m.selId ? 'selected' : ''}>${KIND_ICON[kindOf(s)]} ${esc(s.name)}${s.phone ? `・${esc(s.phone)}` : ''}（${s.items.length} 品項）</option>`).join('')}</select>` : ''}
@@ -498,6 +510,10 @@ function viewMenu() {
           <input type="tel" inputmode="tel" data-k="newShopPhone" data-bind="menu.newPhone" data-enter="addShop" maxlength="30" placeholder="店家電話（選填）" value="${esc(m.newPhone)}">
           ${btn('addShop', '＋ 新增', { cls: 'primary', disabled: !m.newName.trim() || S.busy })}
         </div>
+      </div>
+      <div class="new-from-file">
+        <span>手上有菜單檔（CSV、Excel 複製的表格）？一步建好店家和品項：</span>
+        ${btn('importNewShop', '📥 從菜單檔建立新店家', { cls: 'sm' })}
       </div>
     </section>
     ${d ? `<section class="card">
@@ -518,16 +534,23 @@ function viewMenu() {
     <section class="card">
       <div class="row-h"><h3>品項與價格（${d.items.length}）</h3>
         <div class="btns">${btn('importMenu', '⬆️ 匯入菜單', { cls: 'sm' })}${btn('exportMenu', '⬇️ 匯出菜單', { cls: 'sm', disabled: !d.items.length && !d.toppings.length })}${btn('addItem', '＋ 新增品項', { cls: 'sm' })}</div></div>
+      ${d.items.length ? `<p class="hint photo-count">${hasSet ? `📷 有照片 ${withPhoto} / ${d.items.length} 個品項` : '這家店還沒有照片，品項先用圖示代替。'}</p>` : ''}
       ${d.items.length > 8 ? `<input type="search" class="search" data-k="menuFilter" data-bind="menu.filter" data-rerender placeholder="🔍 搜尋品項" value="${esc(m.filter)}">` : ''}
-      ${d.items.length ? '' : '<p class="empty">還沒有品項，按「匯入菜單」或「新增品項」。</p>'}
+      ${cats.length || (hasSet && withPhoto < d.items.length) ? `<div class="chips cat-chips">
+        ${cats.length ? catChip('', '全部', d.items.length) + cats.map((c) => catChip(c, c, d.items.filter((i) => i.c === c).length)).join('') + (uncat && cats.length ? catChip(NO_CAT, '未分類', uncat) : '') : ''}
+        ${hasSet && withPhoto < d.items.length ? `<button type="button" class="chip ${m.noPhoto ? 'on' : ''}" data-act="menuNoPhoto" aria-pressed="${m.noPhoto}">📷 沒照片的<small> ${d.items.length - withPhoto}</small></button>` : ''}
+      </div>` : ''}
+      ${d.items.length ? '' : `<div class="empty">還沒有品項。<div class="btns center">${btn('importMenu', '⬆️ 匯入菜單', { cls: 'primary' })}${btn('addItem', '＋ 新增品項')}</div></div>`}
+      ${d.items.length && !visible.length ? '<p class="empty">沒有符合的品項。</p>' : ''}
       <datalist id="catlist">${[...new Set(d.items.map((i) => i.c).filter(Boolean))].map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-      <ul class="items">${visible.map(({ it, idx }) => `<li class="item">
-        <div class="item-top"><input type="text" data-k="in-${it.key}" data-bind="menu.draft.items.${idx}.n" data-dirty="menu" maxlength="100" placeholder="品名" value="${esc(it.n)}">
+      <ul class="items">${visible.map(({ it, idx }) => `<li class="item has-tile">
+        <div class="item-tile">${tileHtml(it.n, d.kind, d.name)}</div>
+        <div class="item-body"><div class="item-top"><input type="text" data-k="in-${it.key}" data-bind="menu.draft.items.${idx}.n" data-dirty="menu" maxlength="100" placeholder="品名" value="${esc(it.n)}">
           ${btn('delItem', '🗑️', { cls: 'icon', attrs: `data-i="${idx}" aria-label="刪除品項"` })}</div>
         <div class="item-cat"><input type="text" data-k="ic-${it.key}" data-bind="menu.draft.items.${idx}.c" data-dirty="menu" maxlength="20" list="catlist" placeholder="分類（選填，例如：${d.kind === 'meal' ? '炸物、烤肉、蛋糕點心' : '奶茶類'}）" value="${esc(it.c)}"></div>
         <div class="item-prices">${d.sizes.map((s, si) => `<label class="pcell"><span>${esc(s)}</span>
           <input type="text" inputmode="numeric" data-k="ip-${it.key}-${si}" data-price="${idx}:${si}" placeholder="—" value="${it.p[si] ?? ''}"></label>`).join('')}</div>
-      </li>`).join('')}</ul>
+      </div></li>`).join('')}</ul>
     </section>
     <section class="card">
       <div class="row-h"><h3>${d.kind === 'meal' ? '加購' : '加料'}（${d.toppings.length}）</h3>${btn('addTop', d.kind === 'meal' ? '＋ 新增加購' : '＋ 新增加料', { cls: 'sm' })}</div>
@@ -611,7 +634,7 @@ function viewShopPicker(shopIds) {
 
 function viewModal() {
   const md = S.modal;
-  const shell = (title, desc, body, foot) => `<div class="overlay" data-act="overlay"><div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+  const shell = (title, desc, body, foot, cls = '') => `<div class="overlay" data-act="overlay"><div class="dialog ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
     <div class="dlg-head"><h2>${esc(title)}</h2>${btn('closeModal', '✕', { cls: 'icon', attrs: 'aria-label="關閉"' })}</div>
     ${desc ? `<p class="hint">${desc}</p>` : ''}<div class="dlg-body">${body}</div><div class="dlg-foot">${foot}</div></div></div>`;
 
@@ -654,20 +677,70 @@ function viewModal() {
       btn('participantsAll', '改回「名單上所有人」', { disabled: S.busy }) + btn('participantsSave', '儲存成員', { cls: 'primary', disabled: S.busy }));
   }
   if (md.type === 'importMenu') {
-    const p = parsedMenu(md);
-    const notes = p ? importSizeNotes(p, S.menu.draft, md.mode) : [];
+    const target = importTarget(md);
+    const p = parsedMenu(md, target);
+    const notes = p ? importSizeNotes(p, target, md.newShop ? '取代整份菜單' : md.mode) : [];
     const blocked = notes.some((n) => n.bad);
-    return shell('匯入菜單', '貼上文字或 Excel 儲存格（每行：品名、各規格價格），或上傳 CSV。第一行若是「品名、中杯、大杯」會當作規格名稱；單獨一格的列（例如「炸物」「烤肉」）會當作分類標題，後面的品項歸到那一類；用「匯出菜單」下載的檔案可以直接匯入（含加料、分類）。',
-      `<div>${btn('pickFile', '📄 上傳 CSV / 文字檔', { cls: 'sm', attrs: 'data-target="menuFile"' })}<input type="file" id="menuFile" hidden accept=".csv,.txt,.tsv,text/csv,text/plain" data-change="menuFile"></div>
-      <label class="lbl">品項與價格</label>
-      <textarea rows="8" data-k="imText" data-bind="modal.text" data-rerender placeholder="品名,小份,大份&#10;炸物&#10;鹽酥雞,60,90&#10;烤肉&#10;豬五花串,35,">${esc(md.text)}</textarea>
-      <label class="lbl">加料／加購（每行一個：名稱 加價，沒寫價格視為免費）</label>
-      <textarea rows="4" data-k="imTops" data-bind="modal.topText" data-rerender placeholder="大珍珠 10&#10;小珍珠 10&#10;椰果 10">${esc(md.topText)}</textarea>
-      ${p ? `<div class="preview">讀到 <b>${p.items.length}</b> 個品項、<b>${p.toppings.length}</b> 種加料；規格：${esc(p.sizes.join('、'))}
-        ${p.items.slice(0, 3).map((i) => `<div class="pv">${esc(i.n)} — ${i.p.map((x) => formatPrice(x)).join(' / ')}</div>`).join('')}</div>` : ''}
-      ${chips('modal.mode', ['加入到現有菜單', '取代整份菜單'], md.mode)}
-      ${notes.map((n) => `<div class="warn ${n.bad ? 'bad' : ''}">${n.bad ? '⛔' : '⚠️'} ${n.msg}</div>`).join('')}`,
-      btn('applyMenu', '套用到草稿', { cls: 'primary', disabled: !p || blocked }));
+    const replace = !md.newShop && md.mode === '取代整份菜單';
+    const diff = p ? diffMenu(target, p, replace ? 'replace' : 'append') : null;
+    const on = (r) => !md.off[r.n];
+    const picked = diff ? diff.rows.filter(on) : [];
+    const cnt = (st) => (diff ? diff.rows.filter((r) => r.status === st && on(r)).length : 0);
+    const shopName = md.newShop ? md.name.trim() : target.name;
+    const dupName = md.newShop && md.name.trim() && S.data.shops.some((x) => x.name === md.name.trim());
+    const shown = diff ? diff.rows.filter((r) => !md.onlyChanged || r.status !== 'same') : [];
+    const tagOf = (r) => (r.status === 'new' ? '<span class="st new">新增</span>'
+      : r.status === 'update' ? `<span class="st upd">更新</span><span class="chg">${r.changes.map((c) => `${esc(c.size)} ${formatPrice(c.from)}→${formatPrice(c.to)}`).join('、')}${r.oldCat !== undefined ? `${r.changes.length ? '、' : ''}分類→${esc(r.c)}` : ''}</span>`
+        : '<span class="st same">不變</span>');
+    const ready = !!p && !blocked && (picked.length > 0 || p.toppings.length > 0);
+    const steps = md.newShop
+      ? `<label class="lbl">店名</label>
+        <input type="text" data-k="imName" data-bind="modal.name" data-rerender maxlength="60" placeholder="例如：50嵐-龍井中央店（上傳檔案會自動帶入檔名）" value="${esc(md.name)}">
+        ${dupName ? '<div class="warn">⚠️ 已經有同名的店家，這樣會另外再建一家。要更新那家，請到那家店按「匯入菜單」。</div>' : ''}
+        <div class="two">
+          <div><label class="lbl">種類</label>${kindChips('modal.kind', md.kind)}</div>
+          <div><label class="lbl">店家電話（選填）</label><input type="tel" inputmode="tel" data-k="imPhone" data-bind="modal.phone" maxlength="30" placeholder="04-2635-1234" value="${esc(md.phone)}"></div>
+        </div>`
+      : '';
+    const desc = md.newShop
+      ? '填店名，再上傳或貼上菜單，確認下面的預覽，按「建立店家並儲存」就完成。'
+      : `匯入到「${esc(target.name)}」。上傳或貼上菜單，下面會列出每個品項是新增、更新價格還是不變，可以取消勾選不要的品項。`;
+    return shell(md.newShop ? '從菜單檔建立新店家' : '匯入菜單', desc,
+      `${steps}
+      <div class="drop ${md.text ? 'has' : ''}">
+        ${btn('pickFile', '📄 選擇 CSV / 文字檔', { cls: 'sm', attrs: 'data-target="menuFile"' })}<input type="file" id="menuFile" hidden accept=".csv,.txt,.tsv,text/csv,text/plain" data-change="menuFile">
+        <span>或把檔案拖進這個框${md.file ? `・已讀入 <b>${esc(md.file)}</b>` : ''}</span>
+      </div>
+      <details class="paste" ${md.text && !md.file ? 'open' : ''}><summary>也可以直接貼上文字或 Excel 儲存格</summary>
+        <p class="hint">每行：品名、各規格價格。第一行寫「品名,中杯,大杯」會當作規格名稱；只有一格的列（例如「奶茶類」）會當作分類標題。用「匯出菜單」下載的檔案可直接匯入（含加料、分類）。</p>
+        <textarea rows="6" data-k="imText" data-bind="modal.text" data-rerender placeholder="品名,中杯,大杯&#10;奶茶類&#10;珍珠奶茶,45,55&#10;紅茶拿鐵,50,60">${esc(md.text)}</textarea>
+        <label class="lbl">加料／加購（每行一個：名稱 加價，沒寫價格視為免費）</label>
+        <textarea rows="3" data-k="imTops" data-bind="modal.topText" data-rerender placeholder="大珍珠 10&#10;椰果 10">${esc(md.topText)}</textarea>
+      </details>
+      ${md.newShop ? '' : `<label class="lbl">匯入方式</label>${chips('modal.mode', ['加入到現有菜單', '取代整份菜單'], md.mode)}
+        <p class="hint">${replace ? '取代：店家菜單只留下這次勾選的品項。' : '加入：同名品項更新價格，新品項加在後面，原本的品項都保留。'}</p>`}
+      ${notes.map((n) => `<div class="warn ${n.bad ? 'bad' : ''}">${n.bad ? '⛔' : '⚠️'} ${n.msg}</div>`).join('')}
+      ${diff ? `<div class="imp-sum">
+          <b>${picked.length}</b> / ${diff.rows.length} 個品項要匯入・規格：${esc(p.sizes.join('、'))}${p.toppings.length ? `・加料 ${p.toppings.length} 種` : ''}
+          <div class="imp-counts"><span class="st new">新增 ${cnt('new')}</span>${md.newShop ? '' : `<span class="st upd">更新 ${cnt('update')}</span><span class="st same">不變 ${cnt('same')}</span>`}${diff.removed.length ? `<span class="st del">移除 ${diff.removed.length}</span>` : ''}</div>
+        </div>
+        ${diff.removed.length ? `<details class="removed"><summary>⚠️ 取代後會移除 ${diff.removed.length} 個原本的品項（點開看）</summary><p>${diff.removed.map(esc).join('、')}</p></details>` : ''}
+        <div class="imp-tools">
+          ${btn('impAll', '全選', { cls: 'ghost sm' })}${btn('impNone', '全不選', { cls: 'ghost sm' })}
+          ${md.newShop ? '' : `<button type="button" class="chip ${md.onlyChanged ? 'on' : ''}" data-act="impChanged" aria-pressed="${!!md.onlyChanged}">只看有變動的</button>`}
+        </div>
+        <ul class="imp-list" data-scroll="imp">${shown.map((r) => `<li class="${on(r) ? '' : 'off'}">
+          <button type="button" class="imp-row" data-act="impToggle" data-v="${esc(r.n)}" aria-pressed="${on(r)}">
+            <span class="ck" aria-hidden="true">${on(r) ? '✓' : ''}</span>
+            <span class="imp-tile">${tileHtml(r.n, md.newShop ? md.kind : target.kind, shopName)}</span>
+            <span class="imp-main"><b>${esc(r.n)}</b>${r.c ? `<small>${esc(r.c)}</small>` : ''}
+              <span class="imp-p">${p.sizes.map((sz, i) => `${esc(sz)} ${formatPrice(r.p[i])}`).join('・')}</span></span>
+            <span class="imp-st">${tagOf(r)}</span>
+          </button></li>`).join('')}${!shown.length ? '<li class="empty">沒有變動的品項。</li>' : ''}</ul>` : '<p class="empty">還沒讀到菜單，請選擇檔案或貼上文字。</p>'}`,
+      md.newShop
+        ? btn('closeModal', '取消') + btn('createShopImport', S.busy ? '建立中…' : `建立店家並儲存${picked.length ? `（${picked.length} 項）` : ''}`, { cls: 'primary', disabled: !ready || !md.name.trim() || S.busy })
+        : btn('applyMenu', '只套用到草稿', { disabled: !ready || S.busy }) + btn('applyMenuSave', S.busy ? '儲存中…' : `匯入並儲存${picked.length ? `（${picked.length} 項）` : ''}`, { cls: 'primary', disabled: !ready || S.busy }),
+      'wide');
   }
   if (md.type === 'importRoster') {
     const parsed = md.text.trim() ? parseRoster(md.text) : [];
@@ -709,15 +782,30 @@ function importSizeNotes(p, d, mode) {
   return notes;
 }
 
-function parsedMenu(md) {
+// 匯入的對象：新店家是空白菜單，否則是目前的草稿
+function importTarget(md) {
+  if (md.newShop) return { name: md.name.trim(), kind: md.kind, sizes: [], items: [], toppings: [] };
+  return S.menu.draft;
+}
+
+function parsedMenu(md, target = importTarget(md)) {
   // 匯出的 CSV 下方有「加料」區段，跟加料欄位的內容合併
   const sec = splitMenuSections(md.text);
   const m = sec.menu.trim() ? parseMenu(sec.menu) : { sizes: ['中杯'], items: [] };
+  // 沒有標題列時，價格依序對到這家店現有的規格（例如店家只有「大杯」就不會多出「中杯」）；新的餐點店用「單點」
+  if (!m.header && m.items.length) {
+    const n = m.sizes.length;
+    if (target.sizes.length >= n) m.sizes = target.sizes.slice(0, n);
+    else if (md.newShop && md.kind === 'meal' && n === 1) m.sizes = ['單點'];
+  }
   const topText = [sec.toppings, md.topText].filter((s) => s.trim()).join('\n');
   const toppings = topText.trim() ? parseToppingsText(topText) : [];
   if (!m.items.length && !toppings.length) return null;
   return { ...m, toppings };
 }
+
+// 只留勾選的品項
+const pickedMenu = (md, p) => ({ ...p, items: p.items.filter((i) => !md.off[i.n]) });
 
 // ---------------------------------------------------------------- 狀態路徑
 
@@ -825,7 +913,8 @@ const actions = {
   gate: () => { S.modal = { type: 'gate', pw: '' }; render(); },
   logout: () => { setPw(null); S.menu.dirty = false; S.roster.dirty = false; reconcile(); render(); },
   closeModal: () => { S.modal = null; render(); },
-  overlay: (el, e) => { if (e.target === el) actions.closeModal(); },
+  // 匯入菜單已經讀進內容時，點到外面不關閉（避免不小心弄丟），要按 ✕ 或「取消」
+  overlay: (el, e) => { if (e.target === el && !(S.modal?.type === 'importMenu' && (S.modal.text || S.modal.name))) actions.closeModal(); },
   async unlock() {
     const pw = S.modal?.pw;
     if (!pw || S.busy) return;
@@ -1103,21 +1192,45 @@ const actions = {
     S.menu.topPaste = '';
     editMenu((d) => { d.toppings = mergeToppings(d.toppings, parseToppingsText(text), 'append').map((t) => ({ key: t.key ?? nk(), ...t })); });
   },
-  importMenu() { S.modal = { type: 'importMenu', text: '', topText: '', mode: '加入到現有菜單' }; render(); },
-  applyMenu() {
-    const md = S.modal;
-    const p = parsedMenu(md);
-    if (!p) return toast('沒有讀到任何品項', 'err');
-    const d = S.menu.draft;
-    const res = applyMenu({ sizes: d.sizes, items: d.items, toppings: d.toppings }, p, md.mode === '取代整份菜單' ? 'replace' : 'append');
-    S.modal = null;
-    editMenu((dr) => {
-      dr.sizes = res.sizes;
-      dr.items = res.items.map((i) => ({ key: nk(), n: i.n, p: i.p, c: i.c ?? '' }));
-      dr.toppings = (res.toppings ?? dr.toppings).map((t) => ({ key: nk(), n: t.n, p: t.p }));
-    });
-    toast('已套用到草稿，記得按「儲存菜單」');
+  importMenu() { S.modal = newImport(false); render(); },
+  importNewShop() {
+    if (S.menu.dirty && !confirm('目前店家的修改還沒儲存，建立新店家後會切換過去，確定要繼續嗎？')) return;
+    S.modal = newImport(true);
+    render();
   },
+  impToggle(el) { const n = el.dataset.v; if (S.modal.off[n]) delete S.modal.off[n]; else S.modal.off[n] = true; render(); },
+  impAll() { S.modal.off = {}; render(); },
+  impNone() {
+    const p = parsedMenu(S.modal);
+    S.modal.off = Object.fromEntries((p?.items ?? []).map((i) => [i.n, true]));
+    render();
+  },
+  impChanged() { S.modal.onlyChanged = !S.modal.onlyChanged; render(); },
+  applyMenu() { applyImport(); },
+  async applyMenuSave() { if (applyImport()) await actions.saveShop(); },
+  async createShopImport() {
+    const md = S.modal;
+    const name = md.name.trim();
+    const p = parsedMenu(md);
+    if (!name) return toast('請填店名', 'err');
+    if (!p) return toast('沒有讀到任何品項', 'err');
+    const q = pickedMenu(md, p);
+    const shop = {
+      name, phone: md.phone.trim(), kind: md.kind, sizes: q.sizes,
+      items: q.items.map((i) => ({ n: i.n, p: i.p, c: i.c ?? '' })),
+      toppings: q.toppings,
+    };
+    const id = await run(() => S.backend.saveShop(S.pw, shop), `已建立「${name}」，${shop.items.length} 個品項`);
+    if (id) {
+      const m = S.menu;
+      S.modal = null;
+      m.dirty = false; m.selId = id; m.cat = ''; m.filter = ''; m.noPhoto = false;
+      reconcile();
+      render();
+    }
+  },
+  menuCat(el) { S.menu.cat = S.menu.cat === el.dataset.v ? '' : el.dataset.v; render(); },
+  menuNoPhoto() { S.menu.noPhoto = !S.menu.noPhoto; render(); },
   exportMenu() {
     const d = S.menu.draft;
     const shop = {
@@ -1198,6 +1311,40 @@ function sheetUrl() {
   return URL.createObjectURL(new Blob([sheetHTML(cur, orders, S.data.units, allShops())], { type: 'text/html;charset=utf-8' }));
 }
 
+const newImport = (newShop) => ({ type: 'importMenu', newShop, text: '', topText: '', file: '', mode: '加入到現有菜單', off: {}, onlyChanged: false, name: '', phone: '', kind: 'drink' });
+
+// 把匯入對話框的內容（只留勾選的品項）套用到目前店家的草稿；成功回傳 true
+function applyImport() {
+  const md = S.modal;
+  const p = parsedMenu(md);
+  if (!p) { toast('沒有讀到任何品項', 'err'); return false; }
+  const q = pickedMenu(md, p);
+  const d = S.menu.draft;
+  const res = applyMenu({ sizes: d.sizes, items: d.items, toppings: d.toppings }, q, md.mode === '取代整份菜單' ? 'replace' : 'append');
+  S.modal = null;
+  S.menu.cat = ''; S.menu.filter = ''; S.menu.noPhoto = false;
+  editMenu((dr) => {
+    dr.sizes = res.sizes;
+    dr.items = res.items.map((i) => ({ key: nk(), n: i.n, p: i.p, c: i.c ?? '' }));
+    dr.toppings = (res.toppings ?? dr.toppings).map((t) => ({ key: nk(), n: t.n, p: t.p }));
+  });
+  toast(`已套用 ${q.items.length} 個品項`);
+  return true;
+}
+
+// 讀進匯入對話框的檔案（按鈕選檔或拖進來）；新店家沒填店名時用檔名
+async function loadMenuFile(f) {
+  if (!f || S.modal?.type !== 'importMenu') return;
+  try {
+    const text = await readTextFile(f);
+    const md = S.modal;
+    if (!md) return;
+    md.text = text; md.file = f.name; md.off = {};
+    if (md.newShop && !md.name.trim()) md.name = shopNameFromFile(f.name);
+    render();
+  } catch { toast('讀取檔案失敗', 'err'); }
+}
+
 const changes = {
   session(el) {
     S.sid = el.value;
@@ -1223,14 +1370,15 @@ const changes = {
     S.menu.selId = el.value;
     S.menu.dirty = false;
     S.menu.filter = '';
+    S.menu.cat = '';
+    S.menu.noPhoto = false;
     reconcile();
     render();
   },
   async menuFile(el) {
     const f = el.files?.[0];
     el.value = '';
-    if (!f) return;
-    try { S.modal.text = await readTextFile(f); render(); } catch { toast('讀取檔案失敗', 'err'); }
+    await loadMenuFile(f);
   },
   async rosterFile(el) {
     const f = el.files?.[0];
@@ -1296,6 +1444,20 @@ document.addEventListener('keydown', (e) => {
   if (!el) return;
   e.preventDefault();
   actions[el.dataset.enter]?.(el, e);
+});
+
+// 匯入菜單：把檔案拖進對話框
+document.addEventListener('dragover', (e) => {
+  if (S.modal?.type !== 'importMenu' || !e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  document.querySelector('.drop')?.classList.add('over');
+});
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) document.querySelector('.drop')?.classList.remove('over'); });
+document.addEventListener('drop', (e) => {
+  if (S.modal?.type !== 'importMenu') return;
+  e.preventDefault();
+  loadMenuFile(e.dataTransfer?.files?.[0]);
 });
 
 document.addEventListener('compositionstart', () => { composing = true; });

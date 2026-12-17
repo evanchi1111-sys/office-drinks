@@ -290,6 +290,56 @@ tr.tot td { background: var(--total) !important; font-weight: 700; border-top: v
 .item-cat input { width: 100%; }
 .pcell { display: flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); font-weight: 600; }
 .pcell input { width: 5.5em; font-family: var(--mono); }
+/* 菜單分頁：品項照片、分類篩選 */
+.item.has-tile { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: start; }
+.item-tile, .imp-tile { border: 1.5px solid var(--hard); border-radius: var(--r); background: var(--zebra); display: grid; place-items: center; overflow: hidden; }
+.item-tile { width: 64px; height: 64px; }
+.item-tile .emo { font-size: 2rem; }
+.item-body { min-width: 0; }
+.chip small { font-weight: 500; opacity: .7; }
+.cat-chips { margin: 2px 0 10px; }
+.photo-count { margin: 2px 0 8px; }
+.btns.center { justify-content: center; }
+.new-from-file { margin-top: 14px; padding-top: 12px; border-top: 1.5px dashed var(--line); display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.new-from-file span { color: var(--muted); font-size: .88rem; }
+/* 匯入對話框 */
+.dialog.wide { max-width: 760px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 520px) { .two { grid-template-columns: 1fr; } }
+.drop { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; padding: 14px; border: 2px dashed var(--hard); border-radius: var(--r); background: var(--bg); color: var(--muted); font-size: .9rem; }
+.drop.has { border-style: solid; }
+.drop.over { background: var(--mint); color: var(--ink); }
+.paste summary, .removed summary { cursor: pointer; font-weight: 600; color: var(--accent); font-size: .9rem; margin: 10px 0 4px; }
+.removed summary { color: var(--bad-ink); }
+.removed p { font-size: .85rem; color: var(--bad-ink); margin: 4px 0 8px; }
+.imp-sum { margin-top: 12px; padding: 8px 12px; background: var(--zebra); border: 1.5px solid var(--hard); border-radius: var(--r); font-size: .92rem; }
+.imp-counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.st { display: inline-block; font-size: .74rem; font-weight: 700; border: 1.5px solid var(--hard); border-radius: 99px; padding: 0 8px; white-space: nowrap; }
+.st.new { background: var(--ok-bg); color: var(--ok-ink); }
+.st.upd { background: var(--warn-bg); color: var(--warn-ink); }
+.st.same { background: var(--surface); color: var(--muted); }
+.st.del { background: var(--bad-bg); color: var(--bad-ink); }
+.imp-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.imp-list { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; border: 1.5px solid var(--hard); border-radius: var(--r); background: var(--surface); }
+.imp-list li + li { border-top: 1px solid var(--line); }
+.imp-row { display: grid; grid-template-columns: 24px 44px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.imp-row:hover { background: var(--zebra); }
+.ck { width: 22px; height: 22px; display: grid; place-items: center; border: 1.5px solid var(--hard); border-radius: 2px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+.off .ck { background: var(--surface); }
+.off .imp-main, .off .imp-tile, .off .imp-st { opacity: .45; }
+.imp-tile { width: 44px; height: 44px; }
+.imp-tile .emo { font-size: 1.5rem; }
+.imp-main { display: flex; flex-direction: column; min-width: 0; }
+.imp-main small { color: var(--muted); font-size: .78rem; }
+.imp-p { color: var(--muted); font-family: var(--mono); font-size: .8rem; }
+.imp-st { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.chg { color: var(--warn-ink); font-family: var(--mono); font-size: .74rem; }
+@media (max-width: 480px) {
+  .imp-row { grid-template-columns: 22px 40px minmax(0, 1fr); }
+  .imp-st { grid-column: 3; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; text-align: left; }
+  .item.has-tile { grid-template-columns: 52px minmax(0, 1fr); }
+  .item-tile { width: 52px; height: 52px; }
+}
 .save-bar { position: sticky; bottom: 76px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--bg); padding: 12px 0; border-top: var(--bw) solid var(--hard); z-index: 4; }
 .unit-head { display: flex; gap: 8px; align-items: center; }
 .unit-name { font-weight: 700; flex: 1; min-width: 0; }
