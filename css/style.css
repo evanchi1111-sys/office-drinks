@@ -182,6 +182,8 @@ h3.row-h { margin-bottom: .6rem; }
 .shop-tile .kind { position: absolute; top: -7px; right: -2px; z-index: 1; background: var(--ink); color: var(--bg); font-size: .66rem; font-weight: 700; padding: 0 6px; border-radius: 2px; }
 .shop-tile .kind.d { background: var(--accent); color: var(--accent-ink); }
 .emo { font-size: 2.3rem; line-height: 1; }
+.photo { width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
+.shop-tile .tile, .menu-item .tile, .sh-head .tile, .list .mt { overflow: hidden; }
 
 /* 品項：三欄方磚 */
 .menu { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 12px; }

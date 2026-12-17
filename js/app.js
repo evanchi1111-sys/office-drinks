@@ -5,6 +5,7 @@ import {
   parseRoster, mergeRoster, readTextFile, menuToCSV, splitMenuSections, rosterToCSV,
   KIND_ICON, KIND_LABEL, KIND_UNIT, kindOf, emojiFor, sessionShopIds, orderShopId, groupByShop, countText,
 } from './logic.js';
+import { photoFor } from './photos.js';
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.has('demo');
@@ -330,7 +331,7 @@ function viewOrder(session) {
   const cat = cats.includes(f.cat) ? f.cat : '';
   const filtered = shop.items.filter((i) => (!q || i.n.toLowerCase().includes(q)) && (!cat || i.c === cat));
   const itemRow = (i) => `<li><button type="button" class="menu-item ${f.item === i.n ? 'on' : ''}" data-act="pickItem" data-v="${esc(i.n)}">
-          <span class="tile">${tileHtml(i.n, kind)}</span>
+          <span class="tile">${tileHtml(i.n, kind, shop.name)}</span>
           <span class="nm">${esc(i.n)}</span>
           <span class="prices">${shop.sizes.map((s, k) => (i.p[k] != null ? `${esc(s)} $${i.p[k]}` : null)).filter(Boolean).join(' / ')}</span>
         </button></li>`;
@@ -367,7 +368,7 @@ function viewOrder(session) {
     ${name ? `<section class="card ord-mine">
       <h3 id="myorders">${esc(name)} 的訂單</h3>
       ${mine.length ? `<ul class="list">${mine.map((o) => `<li>
-        <span class="mt">${tileHtml(o.item, kindOf(allShops().find((s) => s.id === orderShopId(o, session))), 120)}</span>
+        <span class="mt">${((sh) => tileHtml(o.item, kindOf(sh), sh?.name))(allShops().find((s) => s.id === orderShopId(o, session)))}</span>
         <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)} <b class="money">${o.price != null ? `$${o.price}` : ''}</b></span>
         ${open ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
       </li>`).join('')}</ul>
@@ -402,7 +403,7 @@ function viewOrder(session) {
     ${sheetOpen ? `<div class="sheet-back" data-act="cancelPick"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-label="選擇${label}的選項">
         <div class="grab"></div>
-        <div class="sh-head">${f.custom ? '' : `<div class="tile">${tileHtml(f.item, kind, 200)}</div>`}<div class="grow"><h3>${f.custom ? `自己輸入的${label}` : esc(f.item)}</h3><small>${esc(shop.name)}</small></div>${btn('cancelPick', '✕', { cls: 'icon', attrs: 'aria-label="關閉"' })}</div>
+        <div class="sh-head">${f.custom ? '' : `<div class="tile">${tileHtml(f.item, kind, shop.name)}</div>`}<div class="grow"><h3>${f.custom ? `自己輸入的${label}` : esc(f.item)}</h3><small>${esc(shop.name)}</small></div>${btn('cancelPick', '✕', { cls: 'icon', attrs: 'aria-label="關閉"' })}</div>
         ${f.custom
           ? `<div class="custom-box">
               <div class="row-h"><b class="picked">自己輸入的${label}</b>${btn('cancelCustom', '改選菜單', { cls: 'ghost sm' })}</div>
@@ -431,9 +432,15 @@ function viewOrder(session) {
 `;
 }
 
-// 品項／店家的方形圖：用依品名猜的 emoji
-const tileHtml = (name, kind) => `<span class="emo" aria-hidden="true">${emojiFor(name, kind)}</span>`;
-const shopTile = (shop) => tileHtml(shop.name, kindOf(shop));
+// 品項／店家的方形圖：有店家照片（js/photos.js）就用照片，載入失敗或沒有照片就用依品名猜的 emoji
+function tileHtml(name, kind, shopName = '') {
+  const emoji = emojiFor(name, kind);
+  const src = photoFor(shopName, name);
+  if (!src) return `<span class="emo" aria-hidden="true">${emoji}</span>`;
+  return `<img class="photo" loading="lazy" decoding="async" alt="" src="${esc(src)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emo',textContent:'${emoji}'}))">`;
+}
+// 店家磚：菜單裡第一個有照片的品項；都沒有照片就用 emoji
+const shopTile = (shop) => tileHtml(shop.items.find((i) => photoFor(shop.name, i.n))?.n ?? shop.name, kindOf(shop), shop.name);
 
 // 手機固定在畫面底部、電腦放在頁首（用 CSS 切換）
 const tabsNav = () => `<nav class="tabs" role="tablist">${[['order', '訂購'], ['summary', '彙總'], ['menu', '菜單'], ['roster', '名單']].map(([k, l]) => `<button type="button" role="tab" class="tab ${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}" data-act="tab" data-v="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[k]}</svg>${l}</button>`).join('')}</nav>`;
