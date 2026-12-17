@@ -31,7 +31,7 @@ const S = {
   live: 'connecting',
   tab: 'order',
   sid: params.get('g'),
-  pw: DEMO ? null : store.get(PW_KEY),
+  pw: DEMO ? (params.has('autoadmin') ? 'demo1234' : null) : store.get(PW_KEY),
   who: loadWho(),
   f: newForm(),
   favQty: 1,
