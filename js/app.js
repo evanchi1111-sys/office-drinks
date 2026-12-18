@@ -195,6 +195,66 @@ function setLive(status) {
 let composing = false;
 let pendingRender = false;
 
+// 重畫畫面時只更新有變的地方，不整頁換掉。
+// 以前每打一個字就把整頁（含飲料照片）重建一次，照片要重新載入、解碼，畫面就會一閃一閃。
+const tpl = document.createElement('template');
+function patch(root, html) {
+  tpl.innerHTML = html;
+  morphChildren(root, tpl.content);
+  tpl.innerHTML = '';
+}
+const nodeKey = (n) => (n.nodeType === 1 ? (n.getAttribute('data-k') || n.id || '') : '');
+function sameKind(a, b) {
+  return a.nodeType === b.nodeType && a.nodeName === b.nodeName && nodeKey(a) === nodeKey(b)
+    && !(a.nodeName === 'INPUT' && a.type !== (b.getAttribute('type') || 'text'));
+}
+function morphChildren(from, to) {
+  let cur = from.firstChild;
+  let next = to.firstChild;
+  while (next) {
+    const nNext = next.nextSibling;
+    if (cur && sameKind(cur, next)) {
+      morphNode(cur, next);
+      cur = cur.nextSibling;
+    } else if (cur && next.nodeName === 'IMG' && cur.nodeName === 'SPAN' && cur.classList?.contains('emo')
+      && badPhotos.has(next.getAttribute('src'))) {
+      cur = cur.nextSibling; // 載入失敗後換成的 emoji，保留
+    } else {
+      from.insertBefore(next, cur); // next 從 template 移過來
+    }
+    next = nNext;
+  }
+  while (cur) { const n = cur.nextSibling; from.removeChild(cur); cur = n; }
+}
+function morphNode(a, b) {
+  if (a.nodeType === 3 || a.nodeType === 8) {
+    if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue;
+    return;
+  }
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const { name } of [...a.attributes]) {
+    if (b.hasAttribute(name)) continue;
+    if (name === 'open' && a.nodeName === 'DETAILS') continue; // 使用者自己點開的保持開著
+    a.removeAttribute(name);
+  }
+  const tag = a.nodeName;
+  if (tag === 'TEXTAREA') {
+    const v = b.textContent;
+    if (a.value !== v) a.value = v;
+    return;
+  }
+  morphChildren(a, b);
+  if (tag === 'INPUT') {
+    if (a.type === 'checkbox' || a.type === 'radio') a.checked = b.hasAttribute('checked');
+    else if (a.type !== 'file') { const v = b.getAttribute('value') ?? ''; if (a.value !== v) a.value = v; }
+  } else if (tag === 'OPTION') {
+    a.selected = b.hasAttribute('selected');
+  } else if (tag === 'SELECT') {
+    const opt = [...a.options].find((o) => o.hasAttribute('selected'));
+    if (opt) opt.selected = true;
+  }
+}
+
 function render() {
   if (composing || drag?.started) { pendingRender = true; return; }
   pendingRender = false;
@@ -205,8 +265,8 @@ function render() {
   const scrolls = {};
   document.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = el.scrollTop; });
 
-  app.innerHTML = viewApp();
-  modalRoot.innerHTML = S.modal ? viewModal() : '';
+  patch(app, viewApp());
+  patch(modalRoot, S.modal ? viewModal() : '');
   document.body.classList.toggle('modal-open', !!S.modal || (S.tab === 'order' && !!(S.f.item || S.f.custom)));
 
   document.querySelectorAll('[data-scroll]').forEach((el) => { if (scrolls[el.dataset.scroll]) el.scrollTop = scrolls[el.dataset.scroll]; });
@@ -437,8 +497,15 @@ function tileHtml(name, kind, shopName = '') {
   const emoji = emojiFor(name, kind);
   const src = photoFor(shopName, name);
   if (!src) return `<span class="emo" aria-hidden="true">${emoji}</span>`;
-  return `<img class="photo" loading="lazy" decoding="async" alt="" src="${esc(src)}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emo',textContent:'${emoji}'}))">`;
+  if (badPhotos.has(src)) return `<span class="emo" aria-hidden="true">${emoji}</span>`;
+  return `<img class="photo" loading="lazy" decoding="async" alt="" src="${esc(src)}" data-emo="${emoji}" onerror="photoFailed(this)">`;
 }
+// 照片載入失敗：記下來，之後直接用 emoji，不再每次重畫都重新嘗試
+const badPhotos = new Set();
+window.photoFailed = (img) => {
+  badPhotos.add(img.getAttribute('src'));
+  img.replaceWith(Object.assign(document.createElement('span'), { className: 'emo', textContent: img.dataset.emo || '🥤' }));
+};
 // 這家店有沒有照片組（js/photos.js）
 const shopHasPhotos = (shopName) => !!shopName && PHOTO_SETS.some((p) => shopName.includes(p.shop));
 const NO_CAT = '\u0000none';
