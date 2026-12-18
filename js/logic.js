@@ -175,13 +175,14 @@ export function sheetHTML(session, orders, units, shops) {
 <tfoot><tr><td>合計</td><td class="n">${g.orders.length}</td><td></td><td class="n">$${totalOf(g.orders)}</td></tr></tfoot></table>`;
     })
     .join('');
-  const page1 = `<section><h1>${esc(session.title)}</h1><p class="sub">${date} ・ 品項彙總</p>${shopTables}${multi ? `<p class="grand">總計 ${esc(countText(orders, session, shops))} ・ $${totalOf(orders)}</p>` : ''}</section>`;
+  const treat = session.treat_by ? `${session.treat_by} 請客` : '';
+  const page1 = `<section><h1>${esc(session.title)}</h1><p class="sub">${date} ・ 品項彙總${treat ? ` ・ 🎁 ${esc(treat)}` : ''}</p>${shopTables}${multi ? `<p class="grand">總計 ${esc(countText(orders, session, shops))} ・ $${totalOf(orders)}</p>` : ''}</section>`;
   const unitPages = groups
     .map((g) => {
       const rows = g.orders
         .map((o) => `<tr><td>${esc(o.name)}</td><td>${esc(drinkLabel(o))}${multi ? ` <span class="shop">（${esc(shopName(o))}）</span>` : ''}</td><td class="n">${o.price == null ? '—' : '$' + o.price}</td><td class="sign"></td></tr>`)
         .join('');
-      return `<section><h1>${esc(g.unit)}</h1><p class="sub">${esc(session.title)} ・ ${esc(shopGroups.map((x) => x.name).join('、'))} ・ ${esc(countText(g.orders, session, shops))} ・ 小計 $${totalOf(g.orders)}</p>
+      return `<section><h1>${esc(g.unit)}</h1><p class="sub">${esc(session.title)} ・ ${esc(shopGroups.map((x) => x.name).join('、'))} ・ ${esc(countText(g.orders, session, shops))} ・ 小計 $${totalOf(g.orders)}${treat ? ` ・ 🎁 ${esc(treat)}，不用收錢` : ''}</p>
 <table><thead><tr><th>姓名</th><th>品項</th><th class="n">金額</th><th class="sign">簽收</th></tr></thead><tbody>${rows}</tbody></table></section>`;
     })
     .join('');

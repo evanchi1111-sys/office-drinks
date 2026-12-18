@@ -564,3 +564,13 @@ p.who-extra { color: var(--ok-ink); }
   .brand h1 { font-size: 1rem; }
   .logo { font-size: 1.2rem; }
 }
+
+/* 請客／自費 */
+.badge.treat { background: var(--ok-bg); color: var(--ok-ink); }
+.treat-note { background: var(--ok-bg); color: var(--ok-ink); border: 1.5px solid var(--hard); border-radius: var(--r); padding: 8px 12px; margin-bottom: 14px; font-weight: 600; }
+.paid-sum.treat { background: var(--ok-bg); color: var(--ok-ink); }
+.paid-sum.treat b.who { font-family: inherit; }
+.treat-hint { color: var(--ok-ink); }
+.treat-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.treat-row select, .treat-row input { flex: 1 1 200px; }
+.confirm-list .treat-hint { display: block; font-size: .8rem; }

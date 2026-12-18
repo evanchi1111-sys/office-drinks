@@ -105,6 +105,18 @@ const allPeople = (units) => units.flatMap((u) => u.members.map((name) => ({ uni
 // 資料庫執行過 upgrade-05 才有截止時間、已付款欄位；沒有就不顯示這兩個功能
 const hasDeadline = () => sessions().some((s) => 'deadline' in s);
 const hasPaid = () => (S.data?.orders ?? []).some((o) => 'paid' in o);
+// 資料庫執行過 upgrade-06 才有「請客／自費」；沒有就不顯示
+const hasTreat = () => sessions().some((s) => 'treat_by' in s);
+const treatOf = (s) => (hasTreat() && s?.treat_by ? String(s.treat_by) : '');
+const PAY_SELF = '同仁自費';
+const PAY_TREAT = '有人請客';
+const TREAT_OTHER = '__other__';
+// 開團／改付款方式共用的欄位值：選單選名字，或選「其他人」自己輸入
+const treatInit = (name = '') => {
+  const inRoster = !!name && allPeople(S.data.units).some((p) => p.name === name);
+  return { pay: name ? PAY_TREAT : PAY_SELF, treatSel: inRoster ? name : name ? TREAT_OTHER : '', treatName: inRoster ? '' : name };
+};
+const treatValue = (md) => (md.pay !== PAY_TREAT ? '' : md.treatSel && md.treatSel !== TREAT_OTHER ? md.treatSel : (md.treatName ?? '').trim());
 // 名單上這個名字所屬的單位（手動輸入姓名時自動對到單位）
 const rosterUnitOf = (name) => (name ? S.data?.units.find((u) => u.members.includes(name))?.name ?? '' : '');
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -363,7 +375,9 @@ function viewApp() {
 
 function viewSessionBar(cur) {
   const list = sessions();
-  const opts = list.map((s) => `<option value="${esc(s.id)}" ${s.id === cur?.id ? 'selected' : ''}>${esc(s.title)}・${esc(shopNames(s))}${s.status === 'closed' ? '（已結束）' : ''}</option>`).join('');
+  const opts = list.map((s) => `<option value="${esc(s.id)}" ${s.id === cur?.id ? 'selected' : ''}>${esc(s.title)}・${esc(shopNames(s))}${treatOf(s) ? `・🎁${esc(treatOf(s))}請客` : ''}${s.status === 'closed' ? '（已結束）' : ''}</option>`).join('');
+  const treat = treatOf(cur);
+  const payBadge = !cur || !hasTreat() ? '' : treat ? `<span class="badge treat">🎁 ${esc(treat)} 請客</span>` : '<span class="badge">💵 同仁自費</span>';
   const dl = cur?.status === 'open' ? deadlineInfo(cur) : null;
   const badge = !cur ? '' : cur.status !== 'open' ? '<span class="badge">已結束</span>'
     : dl?.passed ? '<span class="badge warn">已過截止時間</span>' : '<span class="badge ok">訂購中</span>';
@@ -372,13 +386,14 @@ function viewSessionBar(cur) {
       <select data-change="session" aria-label="選擇團" ${list.length ? '' : 'disabled'}>${list.length ? opts : '<option>還沒有任何團</option>'}</select>
       ${cur
         ? `${btn('share', '🔗<span class="bl">分享連結</span>', { cls: 'sm', attrs: 'aria-label="複製分享連結" title="複製連結，貼到 LINE 給同事"' })}
-          <button type="button" class="btn sm ${S.barOpen ? 'pressed' : ''}" data-act="toggleBar" aria-expanded="${S.barOpen}" title="開團、截止時間、店家、成員、結束訂購">⚙️<span class="bl">管理</span></button>`
+          <button type="button" class="btn sm ${S.barOpen ? 'pressed' : ''}" data-act="toggleBar" aria-expanded="${S.barOpen}" title="開團、截止時間、請客／自費、店家、成員、結束訂購">⚙️<span class="bl">管理</span></button>`
         : btn('newSession', '＋ 開新團', { cls: 'primary' })}
     </div>
-    ${cur ? `<div class="bar-info">${badge}${dl ? `<span class="dl ${dl.passed ? 'over' : dl.soon ? 'soon' : ''}">⏰ ${esc(dl.text)}</span>` : ''}</div>` : ''}
+    ${cur ? `<div class="bar-info">${badge}${payBadge}${dl ? `<span class="dl ${dl.passed ? 'over' : dl.soon ? 'soon' : ''}">⏰ ${esc(dl.text)}</span>` : ''}</div>` : ''}
     ${cur && S.barOpen ? `<div class="bar-actions">
       ${btn('newSession', '＋ 開新團', { cls: 'primary sm' })}
       ${hasDeadline() && cur.status === 'open' ? btn('editDeadline', cur.deadline ? '⏰ 改截止時間' : '⏰ 設截止時間', { cls: 'sm' }) : ''}
+      ${hasTreat() ? btn('editTreat', treatOf(cur) ? '🎁 請客／自費' : '💵 請客／自費', { cls: 'sm' }) : ''}
       ${btn('editShops', `🏪 店家（${sessionShopIds(cur).length}）`, { cls: 'sm' })}
       ${btn('editParticipants', `👥 參加成員${cur.participants ? `（${cur.participants.length} 人）` : '（全部）'}`, { cls: 'sm' })}
       ${cur.status === 'open' ? btn('close', '⏹ 結束訂購', { cls: 'sm', disabled: S.busy }) : btn('reopen', '↺ 重新開放', { cls: 'sm', disabled: S.busy })}
@@ -450,6 +465,7 @@ function viewOrder(session) {
   return `
     ${open ? '' : '<div class="closed">這個團已結束訂購，只能查看。需要加點，請開團的人在上方「⚙️ 管理」按「重新開放」。</div>'}
     ${late ? `<div class="closed">已過截止時間（${esc(dl.at)}），停止點餐。需要加點，請開團的人在上方「⚙️ 管理」延長截止時間。</div>` : ''}
+    ${treatOf(session) ? `<div class="treat-note">🎁 這團由 <b>${esc(treatOf(session))}</b> 請客，點餐不用付錢。</div>` : ''}
     <div class="ord">
     <div class="ord-side">
     <section class="card ord-who ${S.needWho ? 'need' : ''}" id="who">
@@ -481,7 +497,7 @@ function viewOrder(session) {
         <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)} <b class="money">${o.price != null ? `$${o.price}` : ''}</b></span>
         ${canOrder ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
       </li>`).join('')}</ul>
-      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>` : '<p class="empty">還沒有訂單，點上面的品項加入。</p>'}
+      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>${treatOf(session) ? `<p class="hint treat-hint">🎁 ${esc(treatOf(session))} 請客，不用付錢</p>` : ''}` : '<p class="empty">還沒有訂單，點上面的品項加入。</p>'}
     </section>` : ''}
     ${expected.length ? `<div class="ord-pending">${viewPending(pendingPeople(orders, units, session), canOrder)}</div>` : ''}
     </div>
@@ -617,11 +633,13 @@ function viewSummary(session) {
   const byShop = groupByShop(orders, session, shops).filter((g) => g.orders.length);
   const multi = byShop.length > 1;
   const groups = groupByUnit(orders, units, session).filter((g) => g.orders.length > 0);
-  const paidOn = hasPaid();
+  const treat = treatOf(session);
+  const paidOn = hasPaid() && !treat; // 有人請客就不用一個一個收錢
   const everyone = peopleOf(orders);
   const paidPeople = everyone.filter((p) => p.paid);
   return `<section class="card">
       <div class="row-h"><h3>品項彙總</h3><div class="total">${esc(countText(orders, session, shops))}・$${totalOf(orders)}</div></div>
+      ${treat ? `<div class="paid-sum treat">🎁 這團由 <b class="who">${esc(treat)}</b> 請客・共 <b>$${totalOf(orders)}</b>（${everyone.length} 人），不用跟同仁收錢</div>` : ''}
       ${paidOn ? `<div class="paid-sum ${paidPeople.length === everyone.length ? 'all' : ''}">💰 已收 <b>$${paidPeople.reduce((s, p) => s + p.total, 0)}</b> / $${totalOf(orders)}（${paidPeople.length}/${everyone.length} 人）</div>` : ''}
       ${byShop.map((g) => `${multi ? `<div class="row-h shop-h"><b>${KIND_ICON[g.kind]} ${esc(g.name)}</b><span class="sub">${g.orders.length} ${KIND_UNIT[g.kind]}・$${totalOf(g.orders)}</span></div>` : ''}
       <div class="scroller"><table><thead><tr><th>品項</th><th class="n">數量</th><th class="n">金額</th></tr></thead><tbody>${itemRows(g.orders)}<tr class="tot"><td>合計</td><td class="n">${g.orders.length}</td><td class="n">$${totalOf(g.orders)}</td></tr></tbody></table></div>`).join('')}
@@ -808,6 +826,24 @@ function viewShopPicker(shopIds) {
   <p class="hint">${shopIds.length > 1 ? `主要店家：${esc(shops.find((s) => s.id === shopIds[0])?.name ?? '')}（同事進來先看到的店）` : '再按其他店家，同一個團就能同時點飲料和餐點。'}</p>`;
 }
 
+// 誰付錢（開新團、改請客／自費共用）
+function treatFields(md) {
+  const units = S.data.units.filter((u) => u.members.length);
+  const hasPeople = units.length > 0;
+  const other = md.treatSel === TREAT_OTHER || !hasPeople;
+  const treat = md.pay === PAY_TREAT;
+  return `${chips('modal.pay', [PAY_SELF, PAY_TREAT], md.pay)}
+    ${treat ? `<div class="treat-row">
+      ${hasPeople ? `<select data-change="treatSel" aria-label="請客的人">
+        <option value="" ${md.treatSel ? '' : 'selected'} disabled>選擇請客的人</option>
+        ${units.map((u) => `<optgroup label="${esc(u.name)}">${u.members.map((m) => `<option value="${esc(m)}" ${md.treatSel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</optgroup>`).join('')}
+        <option value="${TREAT_OTHER}" ${md.treatSel === TREAT_OTHER ? 'selected' : ''}>其他人（自己輸入）</option>
+      </select>` : ''}
+      ${other ? `<input type="text" data-k="treatName" data-bind="modal.treatName" maxlength="40" placeholder="請客的人，例如：處長、王小明" value="${esc(md.treatName)}">` : ''}
+    </div>` : ''}
+    <p class="hint">${treat ? '同事點餐時會看到誰請客；彙總頁只顯示總金額，不用一個一個收錢。' : '各自付錢；彙總頁可以勾選誰已付款。'}</p>`;
+}
+
 // 截止時間欄位（開新團、改截止時間共用）：快速按鈕＋自己選時間
 function deadlineFields(md) {
   const d = deadlineFromTime(md.time);
@@ -838,7 +874,8 @@ function viewModal() {
       ${chips('modal.who', ['名單上所有人', '指定這次的成員'], md.who)}
       ${md.who === '指定這次的成員' ? viewPicker(md.picked) : ''}
       <p class="hint">開團後，「訂購」和「彙總」會顯示這些人誰還沒訂。</p>
-      ${hasDeadline() ? `<label class="lbl">截止時間（選填）</label>${deadlineFields(md)}<p class="hint">時間到了，同事的畫面會停止點餐。</p>` : ''}`,
+      ${hasDeadline() ? `<label class="lbl">截止時間（選填）</label>${deadlineFields(md)}<p class="hint">時間到了，同事的畫面會停止點餐。</p>` : ''}
+      ${hasTreat() ? `<label class="lbl">誰付錢</label>${treatFields(md)}` : ''}`,
       btn('createSession', '開團', { cls: 'primary', disabled: S.busy || !shops.length || !md.shopIds.length }));
   }
   if (md.type === 'shops') {
@@ -854,7 +891,7 @@ function viewModal() {
         ${md.shopName ? `<dt>店家</dt><dd>${esc(md.shopName)}</dd>` : ''}
         <dt>${esc(md.kindLabel)}</dt><dd>${esc(md.label)}${md.custom ? ' <span class="tag">自填</span>' : ''}</dd>
         <dt>${esc(md.unit)}數</dt><dd>${md.qty} ${esc(md.unit)}</dd>
-        <dt>金額</dt><dd class="money">$${md.price * md.qty}${md.qty > 1 ? `<small>（$${md.price} × ${md.qty}）</small>` : ''}</dd>
+        <dt>金額</dt><dd class="money">$${md.price * md.qty}${md.qty > 1 ? `<small>（$${md.price} × ${md.qty}）</small>` : ''}${treatOf(current()) ? `<small class="treat-hint">🎁 ${esc(treatOf(current()))} 請客</small>` : ''}</dd>
       </dl>`,
       btn('closeModal', '返回修改') + btn('confirmOrderGo', S.busy ? '送出中…' : '確定送出', { cls: 'primary', attrs: 'autofocus', disabled: S.busy }));
   }
@@ -880,6 +917,11 @@ function viewModal() {
         ${pend.length ? `<dt>還沒訂</dt><dd>${pend.length} 人：${esc(pend.slice(0, 8).join('、'))}${pend.length > 8 ? ' 等' : ''}</dd>` : ''}
       </dl>`,
       btn('closeModal', '先不要') + btn('closeGo', S.busy ? '處理中…' : '確定結束訂購', { cls: 'primary', attrs: 'autofocus', disabled: S.busy }));
+  }
+  if (md.type === 'treat') {
+    return shell('請客／自費', '設定這個團由誰付錢，隨時都可以改（已結束的團也可以）。',
+      treatFields(md),
+      btn('closeModal', '取消') + btn('treatSave', S.busy ? '儲存中…' : '儲存', { cls: 'primary', disabled: S.busy }));
   }
   if (md.type === 'deadline') {
     return shell('截止時間', '時間到了，同事的畫面會停止點餐（不會自動結束訂購，收單後請按「結束訂購」）。',
@@ -1198,7 +1240,7 @@ const actions = {
 
   // ---- 開團
   newSession() {
-    S.modal = { type: 'newSession', title: defaultTitle(), time: '', shopIds: S.data.shops[0] ? [S.data.shops[0].id] : [], who: '名單上所有人', picked: allPeople(S.data.units) };
+    S.modal = { type: 'newSession', title: defaultTitle(), time: '', ...treatInit(), shopIds: S.data.shops[0] ? [S.data.shops[0].id] : [], who: '名單上所有人', picked: allPeople(S.data.units) };
     render();
   },
   toggleShop(el) {
@@ -1222,11 +1264,14 @@ const actions = {
     const pick = md.who === '指定這次的成員';
     if (pick && !md.picked.length) return toast('請至少勾選一位成員，或改選「名單上所有人」', 'err');
     const dl = hasDeadline() ? deadlineFromTime(md.time) : null;
+    const treat = hasTreat() ? treatValue(md) : '';
+    if (hasTreat() && md.pay === PAY_TREAT && !treat) return toast('請選擇或輸入請客的人', 'err');
     const id = await run(async () => {
       const newId = await S.backend.createSession(md.title.trim(), md.shopIds, pick ? md.picked : null);
       if (dl) await S.backend.setDeadline(newId, dl.toISOString());
+      if (treat) await S.backend.setTreat(newId, treat);
       return newId;
-    }, '已開團，可以分享連結給同事了');
+    }, treat ? `已開團（${treat} 請客），可以分享連結給同事了` : '已開團，可以分享連結給同事了');
     if (id) { S.sid = id; S.modal = null; S.barOpen = false; S.f = newForm(); S.tab = 'order'; reconcile(); render(); }
   },
   editParticipants() {
@@ -1258,6 +1303,16 @@ const actions = {
     render();
   },
   toggleBar() { S.barOpen = !S.barOpen; render(); },
+  editTreat() {
+    S.modal = { type: 'treat', ...treatInit(treatOf(current())) };
+    render();
+  },
+  async treatSave() {
+    const md = S.modal;
+    const treat = treatValue(md);
+    if (md.pay === PAY_TREAT && !treat) return toast('請選擇或輸入請客的人', 'err');
+    if (await run(() => S.backend.setTreat(current().id, treat || null), treat ? `已改成 ${treat} 請客` : '已改成同仁自費')) { S.modal = null; render(); }
+  },
   editDeadline() {
     const cur = current();
     const t = cur.deadline ? new Date(cur.deadline) : null;
@@ -1629,6 +1684,10 @@ async function loadMenuFile(f) {
 }
 
 const changes = {
+  treatSel(el) {
+    S.modal.treatSel = el.value;
+    render();
+  },
   session(el) {
     S.sid = el.value;
     S.f = newForm();

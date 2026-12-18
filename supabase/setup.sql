@@ -61,6 +61,7 @@ alter table public.od_orders add column if not exists custom boolean not null de
 alter table public.od_orders add column if not exists shop_id text not null default '';
 alter table public.od_orders add column if not exists paid boolean not null default false;  -- 彙總的「已付款」
 alter table public.od_sessions add column if not exists deadline timestamptz;  -- 截止時間，null = 沒設
+alter table public.od_sessions add column if not exists treat_by text;  -- 請客的人，null = 同仁自費
 update public.od_orders o set shop_id = s.shop_id from public.od_sessions s where o.session_id = s.id and o.shop_id = '';
 create index if not exists od_orders_session_idx on public.od_orders (session_id, created_at);
 
@@ -341,6 +342,16 @@ begin
 end $$;
 
 -- 設定／清除截止時間（跟「結束訂購」一樣不需要密碼）
+-- 設定這團由誰請客；空白 = 同仁自費
+create or replace function public.od_session_set_treat(p_id text, p_name text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v_name text := nullif(left(btrim(coalesce(p_name, '')), 40), '');
+begin
+  update public.od_sessions set treat_by = v_name where id = p_id;
+  if not found then return public.od__fail('找不到這個團'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
 create or replace function public.od_session_set_deadline(p_id text, p_deadline timestamptz)
 returns jsonb language plpgsql security definer set search_path = public as $$
 begin
@@ -515,6 +526,7 @@ grant execute on function public.od_session_set_shops(text, jsonb) to anon, auth
 grant execute on function public.od_session_set_participants(text, jsonb) to anon, authenticated;
 grant execute on function public.od_session_set_status(text, text) to anon, authenticated;
 grant execute on function public.od_session_set_deadline(text, timestamptz) to anon, authenticated;
+grant execute on function public.od_session_set_treat(text, text) to anon, authenticated;
 grant execute on function public.od_orders_set_paid(text, text, boolean) to anon, authenticated;
 grant execute on function public.od_session_delete(text, text) to anon, authenticated;
 grant execute on function public.od_admin_check(text) to anon, authenticated;

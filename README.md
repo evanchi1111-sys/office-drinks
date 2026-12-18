@@ -13,6 +13,7 @@
 - **名單**（需管理密碼）：單位與姓名，可批次匯入；**拖曳**單位左邊的「⋮⋮」調整單位順序、拖曳姓名調整單位內的順序（手機、電腦都能拖，也可用方向鍵），順序會同步到「還沒選購」名單；可匯出成 CSV（一人一列，Excel 開啟、改完再匯入）
 - **截止時間**：開團時或按「⚙️ 管理」可設截止時間，上方顯示倒數；過了時間會提醒（仍可點，由開團的人決定何時結束訂購）
 - **已付款**：彙總頁每個人旁邊有「未付／✓已付」，上方顯示已收多少、還差多少
+- **請客／自費**：開團時選「同仁自費」或「有人請客」（從名單選人或自己輸入），「⚙️ 管理」裡隨時可改；請客的團在訂購頁、彙總頁、分發單都會標出由誰請客，彙總頁只顯示總金額，不顯示已付款
 - **操作確認**：刪除訂單、結束訂購都會先跳確認視窗；開新團、截止時間、結束訂購、刪除團收在「⚙️ 管理」裡
 - **瀏覽**：品項可切換「大圖／清單」（會記住）；彙總會把同一品項的不同做法合併小計；同事只看到「訂購／彙總」兩個分頁
 - 多人同時使用時即時同步
@@ -31,7 +32,7 @@
 
 ## 設定
 可與桌球系統共用同一個 Supabase 專案（本系統資料表以 `od_` 開頭）。
-1. **SQL Editor** → **New query** → 貼上 [`supabase/setup.sql`](supabase/setup.sql) → **Run**。（2026-10-15 以前建立的，另外依序執行 `supabase/upgrade-*.sql`；已經在用的，要用餐點功能請執行 `supabase/upgrade-04-meals.sql`，要用截止時間和已付款請執行 `supabase/upgrade-05-deadline-paid.sql`；沒執行的話這兩個功能會自動隱藏，其他照常）
+1. **SQL Editor** → **New query** → 貼上 [`supabase/setup.sql`](supabase/setup.sql) → **Run**。（2026-10-15 以前建立的，另外依序執行 `supabase/upgrade-*.sql`；已經在用的，要用餐點功能請執行 `supabase/upgrade-04-meals.sql`，要用截止時間和已付款請執行 `supabase/upgrade-05-deadline-paid.sql`，要用請客／自費請執行 `supabase/upgrade-06-treat.sql`；沒執行的話這些功能會自動隱藏，其他照常）
 2. 設定管理密碼：把 `setup.sql` 最後一行（第 6 段）去掉開頭的 `--`、換成你的密碼，單獨執行一次。之後要換密碼也一樣。範例（把 `新密碼` 換成你的密碼）：
    ```sql
    update public.od_admin set pw_hash = extensions.crypt('新密碼', extensions.gen_salt('bf')), failed = 0, locked_until = null where id = 1;

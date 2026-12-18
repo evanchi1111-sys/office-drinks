@@ -83,6 +83,8 @@ async function createSupabaseBackend() {
     // 需要先執行 supabase/upgrade-05-deadline-paid.sql
     setDeadline: (id, deadline) => rpc('od_session_set_deadline', { p_id: id, p_deadline: deadline }),
     setPaid: (sessionId, name, paid) => rpc('od_orders_set_paid', { p_session: sessionId, p_name: name, p_paid: paid }),
+    // 需要先執行 supabase/upgrade-06-treat.sql
+    setTreat: (id, name) => rpc('od_session_set_treat', { p_id: id, p_name: name }),
 
     adminCheck: (pw) => rpc('od_admin_check', { p_password: pw }),
     saveShop: async (pw, shop) => (await rpc('od_shop_save', { p_password: pw, p_shop: shop })).id,
@@ -142,8 +144,8 @@ function createDemoBackend() {
       { id: 'u3', name: '資訊室', members: ['周子豪', '許雅婷'], ord: 2 },
     ],
     sessions: [
-      { id: 'demo-old', title: '上週飲料團', shop_id: 'demo-shop-1', shop_name: '示範茶飲', extra_shop_ids: [], status: 'closed', participants: null, deadline: null, created_at: at(10) },
-      { id: 'demo-now', title: '示範飲料＋餐點團', shop_id: 'demo-shop-1', shop_name: '示範茶飲', extra_shop_ids: ['demo-shop-3'], status: 'open', participants: null, deadline: new Date(Date.now() + 95 * 60000).toISOString(), created_at: at(3000) },
+      { id: 'demo-old', title: '上週飲料團', shop_id: 'demo-shop-1', shop_name: '示範茶飲', extra_shop_ids: [], status: 'closed', participants: null, deadline: null, treat_by: null, created_at: at(10) },
+      { id: 'demo-now', title: '示範飲料＋餐點團', shop_id: 'demo-shop-1', shop_name: '示範茶飲', extra_shop_ids: ['demo-shop-3'], status: 'open', participants: null, deadline: new Date(Date.now() + 95 * 60000).toISOString(), treat_by: null, created_at: at(3000) },
     ],
     orders: [],
   };
@@ -278,7 +280,7 @@ function createDemoBackend() {
       const extra = [...new Set(shopIds.slice(1))].filter((x) => x !== shop.id);
       if (extra.some((x) => !db.shops.some((s) => s.id === x))) fail('加開的店家不存在，請重新選擇');
       const id = uid(10);
-      db.sessions.push({ id, title: t, shop_id: shop.id, shop_name: shop.name, extra_shop_ids: extra, status: 'open', participants: participants(parts), deadline: null, created_at: now() });
+      db.sessions.push({ id, title: t, shop_id: shop.id, shop_name: shop.name, extra_shop_ids: extra, status: 'open', participants: participants(parts), deadline: null, treat_by: null, created_at: now() });
       emit();
       return id;
     },
@@ -310,6 +312,12 @@ function createDemoBackend() {
       const s = db.sessions.find((x) => x.id === id);
       if (!s) fail('找不到這個團');
       s.deadline = deadline;
+      return done();
+    },
+    async setTreat(id, name) {
+      const s = db.sessions.find((x) => x.id === id);
+      if (!s) fail('找不到這個團');
+      s.treat_by = txt(name, 40) || null;
       return done();
     },
     async setPaid(sessionId, name, paid) {
