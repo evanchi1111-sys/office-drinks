@@ -517,6 +517,7 @@ export const PHOTO_SETS = [
       '阿華田': '35.jpg' } },
   { shop: 'Oing', // 照片來源：Oing Tea Shop 沙鹿靜宜店 Ocard 線上點餐頁，2026-12-18
     dir: 'photos/oing/', items: {
+      '草莓·雪藏烏龍': '01.jpg',
       '紅蘋·初春烏龍': '03.jpg',
       '芭樂·杉檸烏龍': '02.jpg',
       '荔枝·杉焙烏龍': '10.jpg',
