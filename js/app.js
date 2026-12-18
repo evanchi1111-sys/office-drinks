@@ -1137,7 +1137,8 @@ function pickerTarget() {
 const actions = {
   reload: () => refresh(),
   tab: (el) => { S.tab = el.dataset.v; S.armed = null; render(); },
-  gate: () => { S.modal = { type: 'gate', pw: '' }; render(); },
+  // 示範模式的密碼本來就公開在頁面下方，直接幫忙帶入
+  gate: () => { S.modal = { type: 'gate', pw: DEMO ? S.backend.demoPassword : '' }; render(); },
   logout: () => { setPw(null); S.menu.dirty = false; S.roster.dirty = false; if (S.tab === 'menu' || S.tab === 'roster') S.tab = 'order'; reconcile(); render(); },
   closeModal: () => { S.modal = null; render(); },
   // 匯入菜單已經讀進內容時，點到外面不關閉（避免不小心弄丟），要按 ✕ 或「取消」
