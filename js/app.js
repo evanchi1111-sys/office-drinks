@@ -481,7 +481,7 @@ function viewOrder(session) {
         <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)} <b class="money">${o.price != null ? `$${o.price}` : ''}</b></span>
         ${canOrder ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
       </li>`).join('')}</ul>
-      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>` : '<p class="empty">還沒有訂單，點左邊的品項加入。</p>'}
+      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>` : '<p class="empty">還沒有訂單，點上面的品項加入。</p>'}
     </section>` : ''}
     ${expected.length ? `<div class="ord-pending">${viewPending(pendingPeople(orders, units, session), canOrder)}</div>` : ''}
     </div>
