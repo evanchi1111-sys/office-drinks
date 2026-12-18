@@ -643,3 +643,21 @@ h1, h2, h3 { letter-spacing: 0; font-weight: 800; }
 .cartbar { border: 0; border-radius: 999px; box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
 .scroller { border: 0; }
 .mine-total b, .price { font-weight: 800; }
+
+/* 點餐畫面的付款提示：請客＝粉綠、自費＝蜜桃，同事一眼看出要不要付錢 */
+.pay-banner { display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 16px; border-radius: var(--r); box-shadow: var(--sh); }
+.pay-banner.treat { background: var(--mint); color: var(--ok-ink); }
+.pay-banner.self { background: var(--peach); color: var(--on-peach); }
+.pay-banner .pb-ico { font-size: 2.2rem; line-height: 1; }
+.pay-banner .pb-t { display: block; font-size: 1.25rem; font-weight: 800; line-height: 1.3; }
+.pay-banner .pb-s { display: block; font-size: .92rem; opacity: .85; }
+.pay-pill { display: inline-block; font-size: .78rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; margin-left: 8px; vertical-align: 2px; white-space: nowrap; }
+.pay-pill.treat { background: var(--mint); color: var(--ok-ink); }
+.pay-pill.self { background: var(--peach); color: var(--on-peach); }
+.submit-row .price .pay-pill { display: table; margin: 4px 0 0; }
+.pay-line { margin: 8px 0 0; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: .9rem; }
+.pay-line.treat { background: var(--mint); color: var(--ok-ink); }
+.pay-line.self { background: var(--peach); color: var(--on-peach); }
+.pay-dd { font-weight: 800; }
+.pay-dd.treat { color: var(--ok-ink); }
+.cartbar .cb-pay { margin-right: 8px; font-weight: 700; }

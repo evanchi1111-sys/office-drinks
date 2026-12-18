@@ -118,6 +118,9 @@ const treatInit = (name = '') => {
   const inRoster = !!name && allPeople(S.data.units).some((p) => p.name === name);
   return { pay: name ? PAY_TREAT : PAY_SELF, treatSel: inRoster ? name : name ? TREAT_OTHER : '', treatName: inRoster ? '' : name };
 };
+// 點餐畫面的付款提示（資料庫還沒升級就不顯示）
+const payMode = (s) => (!hasTreat() || !s ? null : treatOf(s) ? { treat: true, who: treatOf(s) } : { treat: false });
+const payPill = (s) => { const p = payMode(s); return !p ? '' : p.treat ? `<span class="pay-pill treat">🎁 ${esc(p.who)} 請客</span>` : '<span class="pay-pill self">💵 同仁自費</span>'; };
 const treatValue = (md) => (md.pay !== PAY_TREAT ? '' : md.treatSel && md.treatSel !== TREAT_OTHER ? md.treatSel : (md.treatName ?? '').trim());
 // 名單上這個名字所屬的單位（手動輸入姓名時自動對到單位）
 const rosterUnitOf = (name) => (name ? S.data?.units.find((u) => u.members.includes(name))?.name ?? '' : '');
@@ -467,7 +470,9 @@ function viewOrder(session) {
   return `
     ${open ? '' : '<div class="closed">這個團已結束訂購，只能查看。需要加點，請開團的人在上方「⚙️ 管理」按「重新開放」。</div>'}
     ${late ? `<div class="closed">已過截止時間（${esc(dl.at)}），停止點餐。需要加點，請開團的人在上方「⚙️ 管理」延長截止時間。</div>` : ''}
-    ${treatOf(session) ? `<div class="treat-note">🎁 這團由 <b>${esc(treatOf(session))}</b> 請客，點餐不用付錢。</div>` : ''}
+    ${((p) => !p ? '' : p.treat
+      ? `<div class="pay-banner treat" role="note"><span class="pb-ico" aria-hidden="true">🎁</span><div><b class="pb-t">這團由 ${esc(p.who)} 請客</b><span class="pb-s">大家點餐不用付錢，謝謝 ${esc(p.who)}！</span></div></div>`
+      : `<div class="pay-banner self" role="note"><span class="pb-ico" aria-hidden="true">💵</span><div><b class="pb-t">這團是同仁自費</b><span class="pb-s">點多少付多少，各自付自己的金額。</span></div></div>`)(payMode(session))}
     <div class="ord">
     <div class="ord-side">
     <section class="card ord-who ${S.needWho ? 'need' : ''}" id="who">
@@ -499,7 +504,9 @@ function viewOrder(session) {
         <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)} <b class="money">${o.price != null ? `$${o.price}` : ''}</b></span>
         ${canOrder ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
       </li>`).join('')}</ul>
-      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>${treatOf(session) ? `<p class="hint treat-hint">🎁 ${esc(treatOf(session))} 請客，不用付錢</p>` : ''}` : '<p class="empty">還沒有訂單，點上面的品項加入。</p>'}
+      <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>${((p) => !p ? '' : p.treat
+        ? `<p class="pay-line treat">🎁 ${esc(p.who)} 請客，你不用付錢</p>`
+        : `<p class="pay-line self">💵 自費，你要付 <b>$${mineSum}</b></p>`)(payMode(session))}` : '<p class="empty">還沒有訂單，點上面的品項加入。</p>'}
     </section>` : ''}
     ${expected.length ? `<div class="ord-pending">${viewPending(pendingPeople(orders, units, session), canOrder)}</div>` : ''}
     </div>
@@ -516,7 +523,7 @@ function viewOrder(session) {
 
     <section class="card" id="drink">
       ${shopList.length > 1 ? `<div class="shoptabs" role="group" aria-label="選擇店家">${shopList.map((s) => `<button type="button" class="shop-tile ${s.id === shop.id ? 'on' : ''}" data-act="pickShop" data-v="${esc(s.id)}" aria-pressed="${s.id === shop.id}" ${f.editId ? 'disabled' : ''}><span class="kind ${kindOf(s) === 'drink' ? 'd' : ''}">${KIND_LABEL[kindOf(s)]}</span><span class="tile">${shopTile(s)}</span><span class="l">${esc(s.name)}</span></button>`).join('')}</div>` : ''}
-      <h3 class="row-h">${esc(shopList.length > 1 ? '選' + label : shop.name)}${f.editId ? '（修改中）' : ''}<span class="shop">${shopList.length > 1 ? esc(shop.name) + tel : tel.slice(1)}</span></h3>
+      <h3 class="row-h">${esc(shopList.length > 1 ? '選' + label : shop.name)}${f.editId ? '（修改中）' : ''}${payPill(session)}<span class="shop">${shopList.length > 1 ? esc(shop.name) + tel : tel.slice(1)}</span></h3>
       ${name || !canOrder ? '' : `<p class="who-tip">👋 先在「你是誰」選好名字，再點${label}。</p>`}
       <div class="search-row">
         <input type="search" class="search" data-k="q" data-bind="f.q" data-rerender placeholder="搜尋${label}" value="${esc(f.q)}">
@@ -558,12 +565,12 @@ function viewOrder(session) {
         <label class="lbl">備註（選填）</label>
         <input type="text" data-k="note" data-bind="f.note" maxlength="100" placeholder="${kind === 'meal' ? '例如：不要辣、不要香菜' : '例如：不要吸管'}" value="${esc(f.note)}">
         <div class="submit-row">
-          <div class="price">${price != null ? `$${price * (f.editId ? 1 : f.qty)}` : '—'}${!f.editId && f.qty > 1 && price != null ? `<small> $${price} × ${f.qty}</small>` : ''}</div>
+          <div class="price">${price != null ? `$${price * (f.editId ? 1 : f.qty)}` : '—'}${!f.editId && f.qty > 1 && price != null ? `<small> $${price} × ${f.qty}</small>` : ''}${payPill(session)}</div>
           ${f.editId ? btn('cancelEdit', '取消修改') : stepper('f.qty', f.qty, `${unit}數`)}
           ${btn('submitOrder', f.editId ? '儲存修改' : f.qty > 1 ? `加入 ${f.qty} ${unit}` : '加入訂單', { cls: 'primary lg', disabled: !canOrder || S.busy })}
         </div>
       </div>` : ''}
-    ${mine.length && !sheetOpen ? `<button type="button" class="cartbar" data-act="toMine"><span>查看我的訂單<small>${esc(countText(mine, session, allShops()))}</small></span><span>$${mineSum}</span></button>` : ''}
+    ${mine.length && !sheetOpen ? `<button type="button" class="cartbar" data-act="toMine"><span>查看我的訂單<small>${esc(countText(mine, session, allShops()))}</small></span><span>${treatOf(session) ? `<small class="cb-pay">🎁 請客</small>` : ''}$${mineSum}</span></button>` : ''}
 `;
 }
 
@@ -896,7 +903,8 @@ function viewModal() {
         ${md.shopName ? `<dt>店家</dt><dd>${esc(md.shopName)}</dd>` : ''}
         <dt>${esc(md.kindLabel)}</dt><dd>${esc(md.label)}${md.custom ? ' <span class="tag">自填</span>' : ''}</dd>
         <dt>${esc(md.unit)}數</dt><dd>${md.qty} ${esc(md.unit)}</dd>
-        <dt>金額</dt><dd class="money">$${md.price * md.qty}${md.qty > 1 ? `<small>（$${md.price} × ${md.qty}）</small>` : ''}${treatOf(current()) ? `<small class="treat-hint">🎁 ${esc(treatOf(current()))} 請客</small>` : ''}</dd>
+        <dt>金額</dt><dd class="money">$${md.price * md.qty}${md.qty > 1 ? `<small>（$${md.price} × ${md.qty}）</small>` : ''}</dd>
+        ${((p) => !p ? '' : `<dt>付款</dt><dd class="pay-dd ${p.treat ? 'treat' : 'self'}">${p.treat ? `🎁 ${esc(p.who)} 請客，你不用付錢` : `💵 自費，你要付 $${md.price * md.qty}`}</dd>`)(payMode(current()))}
       </dl>`,
       btn('closeModal', '返回修改') + btn('confirmOrderGo', S.busy ? '送出中…' : '確定送出', { cls: 'primary', attrs: 'autofocus', disabled: S.busy }));
   }
