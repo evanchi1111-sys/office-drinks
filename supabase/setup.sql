@@ -59,6 +59,8 @@ create table if not exists public.od_orders (
 );
 alter table public.od_orders add column if not exists custom boolean not null default false;
 alter table public.od_orders add column if not exists shop_id text not null default '';
+alter table public.od_orders add column if not exists paid boolean not null default false;  -- 彙總的「已付款」
+alter table public.od_sessions add column if not exists deadline timestamptz;  -- 截止時間，null = 沒設
 update public.od_orders o set shop_id = s.shop_id from public.od_sessions s where o.session_id = s.id and o.shop_id = '';
 create index if not exists od_orders_session_idx on public.od_orders (session_id, created_at);
 
@@ -338,6 +340,27 @@ begin
   return jsonb_build_object('ok', true);
 end $$;
 
+-- 設定／清除截止時間（跟「結束訂購」一樣不需要密碼）
+create or replace function public.od_session_set_deadline(p_id text, p_deadline timestamptz)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if p_deadline is not null and (p_deadline < now() - interval '1 day' or p_deadline > now() + interval '60 days') then
+    return public.od__fail('截止時間不合理，請重新選擇');
+  end if;
+  update public.od_sessions set deadline = p_deadline where id = p_id;
+  if not found then return public.od__fail('找不到這個團'); end if;
+  return jsonb_build_object('ok', true);
+end $$;
+
+-- 把某個人在這個團的訂單全部標成已付／未付（結束訂購後也能勾，收錢通常在之後）
+create or replace function public.od_orders_set_paid(p_session text, p_name text, p_paid boolean)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  update public.od_orders set paid = coalesce(p_paid, false)
+  where session_id = p_session and name = left(btrim(coalesce(p_name, '')), 40);
+  return jsonb_build_object('ok', true);
+end $$;
+
 -- 舊版不需密碼的刪除函式一併移除；刪除團改在第 5 段，需要管理密碼且只能刪已結束的團
 drop function if exists public.od_session_delete(text);
 
@@ -491,6 +514,8 @@ grant execute on function public.od_session_create(text, text, jsonb, jsonb) to 
 grant execute on function public.od_session_set_shops(text, jsonb) to anon, authenticated;
 grant execute on function public.od_session_set_participants(text, jsonb) to anon, authenticated;
 grant execute on function public.od_session_set_status(text, text) to anon, authenticated;
+grant execute on function public.od_session_set_deadline(text, timestamptz) to anon, authenticated;
+grant execute on function public.od_orders_set_paid(text, text, boolean) to anon, authenticated;
 grant execute on function public.od_session_delete(text, text) to anon, authenticated;
 grant execute on function public.od_admin_check(text) to anon, authenticated;
 grant execute on function public.od_shop_save(text, jsonb) to anon, authenticated;

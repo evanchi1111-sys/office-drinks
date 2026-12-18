@@ -434,3 +434,133 @@ body.dragging * { cursor: grabbing !important; }
   *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
   .btn:active, .tab.on { transform: none; }
 }
+
+/* ======================================================================
+   2026-12 介面優化：管理收合、截止時間、清單模式、分類列、彙總小計、已付款、菜單管理精簡
+   ====================================================================== */
+.tabs.n2 { grid-template-columns: repeat(2, 1fr); }
+.tabs.n3 { grid-template-columns: repeat(3, 1fr); }
+input[type=time] {
+  min-height: 44px; padding: 6px 10px; border-radius: 2px; border: 1.5px solid var(--hard);
+  background: var(--input); color: var(--ink); font: inherit; font-family: var(--mono);
+}
+
+/* 團選擇列：選團＋分享＋⚙️管理，其餘收在「管理」裡 */
+.bar-pick .btn { flex: none; }
+.btn.pressed { background: var(--peach); color: var(--on-peach); transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--shc); }
+.bar-info { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.badge.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.badge.bad { background: var(--bad-bg); color: var(--bad-ink); }
+.dl { font-size: .88rem; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dl.soon { color: var(--warn-ink); background: var(--warn-bg); padding: 0 8px; border-radius: 2px; }
+.dl.over { color: var(--bad-ink); background: var(--bad-bg); padding: 0 8px; border-radius: 2px; }
+.bar-actions { border-top: 1.5px dashed var(--line); padding-top: 10px; }
+@media (max-width: 420px) { .bar-pick .bl { display: none; } }
+.dl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.dl-row input { width: 9em; }
+.confirm-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 10px 0 0; }
+.confirm-list dt { color: var(--muted); font-weight: 600; }
+.confirm-list dd { margin: 0; font-weight: 600; }
+
+/* 你是誰：手動輸入時選單位、沒選名字的提醒 */
+.who-extra { grid-column: 1 / -1; margin: 0; }
+p.who-extra { color: var(--ok-ink); }
+.ord-who.need { animation: need .5s ease-in-out 3; }
+.ord-who.need::before { background: var(--peach); }
+@keyframes need { 50% { box-shadow: 0 0 0 4px var(--peach), var(--sh); } }
+.who-tip { background: var(--zebra); border: 1.5px dashed var(--hard); border-radius: var(--r); padding: 8px 12px; margin: 0 0 12px; font-weight: 600; font-size: .92rem; }
+.req { font-style: normal; font-size: .76rem; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid var(--hard); padding: 0 6px; border-radius: 2px; margin-left: 4px; }
+
+/* 搜尋＋大圖／清單切換 */
+.search-row { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+.search-row .search { flex: 1; min-width: 0; margin: 0; }
+.seg { display: inline-flex; border: 1.5px solid var(--hard); border-radius: var(--r); overflow: hidden; flex: none; }
+.seg button { border: 0; background: var(--surface); color: var(--ink); font: inherit; font-size: .85rem; font-weight: 600; padding: 0 10px; min-height: 44px; cursor: pointer; white-space: nowrap; }
+.seg button + button { border-left: 1.5px solid var(--hard); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+
+/* 分類列：往下捲時固定在上方，左右箭頭 */
+#drink.card { overflow: visible; }
+.cat-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; background: var(--surface); margin: 4px -16px 12px; padding: 6px 8px; border-bottom: 1.5px solid var(--line); }
+.cat-bar .chips.cats { flex: 1; min-width: 0; margin: 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); mask-image: linear-gradient(90deg, transparent, #000 14px, #000 calc(100% - 14px), transparent); padding: 2px 10px; }
+.cat-arr { flex: none; width: 30px; height: 34px; border: 1.5px solid var(--hard); border-radius: var(--r); background: var(--surface); color: var(--ink); font: inherit; font-size: 1.2rem; font-weight: 700; line-height: 1; cursor: pointer; }
+.cat-arr:hover { background: var(--zebra); }
+
+/* 品項圖：統一底色和框，照片填滿方格 */
+.menu-item .tile, .sh-head .tile, .list .mt, .item-tile { background: var(--tile-bg, #fff); }
+.photo { object-fit: cover; background: var(--tile-bg, #fff); }
+@media (prefers-color-scheme: dark) { :root { --tile-bg: #2a3530; } }
+.sh-head .tile { width: 104px; height: 104px; }
+
+/* 清單模式：一列一個品項，小圖在左 */
+.menu.as-list { grid-template-columns: 1fr; gap: 0; }
+.menu.as-list li:not(.cat-h):not(.empty) { border-bottom: 1.5px solid var(--line); }
+.menu.as-list .cat-h { margin-top: 12px; }
+.menu.as-list .menu-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 12px; row-gap: 0; align-items: center; padding: 8px 2px; }
+.menu.as-list .menu-item .tile { grid-row: 1 / 3; width: 56px; height: 56px; aspect-ratio: auto; box-shadow: none; border-width: 1.5px; }
+.menu.as-list .menu-item .tile::after { width: 18px; height: 18px; font-size: .8rem; right: 2px; bottom: 2px; }
+.menu.as-list .menu-item .emo { font-size: 1.8rem; }
+.menu.as-list .menu-item .nm { margin: 0; align-self: end; }
+.menu.as-list .menu-item .prices { align-self: start; }
+.menu.as-list .menu-item:hover { background: var(--zebra); }
+.menu.as-list .menu-item.on { background: var(--peach); color: var(--on-peach); }
+
+/* 彙總：同品項小計、每人一列、已付款 */
+.scroller tbody tr.grp td { background: var(--surface) !important; font-weight: 700; }
+.scroller tbody tr.grp small { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.scroller tbody tr.var td { background: var(--zebra) !important; border-top: 1px dashed var(--line); font-size: .9rem; color: var(--muted); }
+.scroller tbody tr.var td:first-child { padding-left: 26px; }
+.paid-sum { background: var(--warn-bg); color: var(--warn-ink); border: 1.5px solid var(--hard); border-radius: var(--r); padding: 8px 12px; margin-bottom: 14px; font-weight: 600; }
+.paid-sum.all { background: var(--ok-bg); color: var(--ok-ink); }
+.paid-sum b { font-family: var(--mono); }
+.people { list-style: none; margin: 0; padding: 0; }
+.person { border-bottom: 1.5px solid var(--line); padding: 8px 0; }
+.person:last-child { border-bottom: 0; }
+.p-head { display: flex; align-items: center; gap: 10px; }
+.p-head .who-n { flex: 1; min-width: 0; }
+.paid { min-height: 34px; padding: 0 12px; border: 1.5px solid var(--hard); border-radius: var(--r); background: var(--surface); color: var(--muted); font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.paid:hover:not(:disabled) { background: var(--zebra); color: var(--ink); }
+.paid.on { background: var(--ok-bg); color: var(--ok-ink); }
+.paid:disabled { opacity: .5; cursor: not-allowed; }
+.person.is-paid .who-n { color: var(--muted); }
+.p-orders { list-style: none; margin: 2px 0 0; padding: 0 0 0 12px; }
+.p-orders li { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: .92rem; }
+
+/* 菜單管理：新增店家收合、危險區、精簡品項表格 */
+.add-shop { margin-top: 12px; }
+.add-shop > summary { cursor: pointer; font-weight: 700; color: var(--accent); padding: 6px 0; }
+.danger-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 18px; padding-top: 12px; border-top: 1.5px dashed var(--line); }
+.danger-zone .hint { margin: 0; }
+.items.compact { gap: 0; }
+.irow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; grid-template-areas: "tile name del" "tile cat del" ". prices prices"; gap: 4px 8px; align-items: center; padding: 8px 0; border-bottom: 1.5px solid var(--line); }
+.irow .item-tile { grid-area: tile; width: 44px; height: 44px; align-self: start; }
+.irow .item-tile .emo { font-size: 1.4rem; }
+.irow .i-name { grid-area: name; }
+.irow .i-cat { grid-area: cat; }
+.irow .i-prices { grid-area: prices; display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.irow .i-del { grid-area: del; }
+.irow.head { display: none; }
+.irow input[type=text] { min-height: 36px; padding: 4px 8px; background: var(--surface); border-color: var(--line); }
+.irow input[type=text]:focus { background: var(--input); border-color: var(--hard); }
+.irow .pcell input { width: 4.5em; }
+@media (min-width: 900px) {
+  .cat-arr { display: none; }
+  .cat-bar .chips.cats { flex-wrap: wrap; -webkit-mask-image: none; mask-image: none; padding: 2px; }
+  .sh-head .tile { width: 120px; height: 120px; }
+  .menu.as-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 18px; }
+  .menu.as-list .cat-h { grid-column: 1 / -1; }
+  .irow { grid-template-columns: 44px minmax(0, 2fr) minmax(0, 1fr) auto 40px; grid-template-areas: "tile name cat prices del"; }
+  .irow .item-tile { align-self: center; }
+  .irow .i-prices { flex-wrap: nowrap; }
+  .irow .pcell > span { display: none; }
+  .irow.head { display: grid; padding: 0 0 4px; border-bottom: var(--bw) solid var(--hard); font-size: .8rem; font-weight: 700; color: var(--muted); }
+  .irow.head .i-prices { grid-area: prices; }
+  .irow.head .pcell { width: 4.5em; justify-content: center; }
+  .irow.head span:nth-child(2) { grid-area: name; }
+  .irow.head span:nth-child(3) { grid-area: cat; }
+}
+@media (max-width: 899px) {
+  .top { padding: 6px 12px; margin: 10px 0; }
+  .brand h1 { font-size: 1rem; }
+  .logo { font-size: 1.2rem; }
+}

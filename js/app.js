@@ -12,6 +12,7 @@ const DEMO = params.has('demo');
 const WHO_KEY = 'drink-who';
 const PW_KEY = 'drink-admin-pw';
 const MANUAL = '_manual';
+const VIEW_KEY = 'drink-view';
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -21,7 +22,8 @@ function loadWho() {
   try { const v = JSON.parse(store.get(WHO_KEY)); if (v && typeof v.unit === 'string' && typeof v.name === 'string') return v; } catch { /* ignore */ }
   return { unit: '', name: '' };
 }
-const newForm = () => ({ shopId: '', cat: '', item: '', size: '', sugar: '正常糖', ice: '正常冰', tops: [], note: '', qty: 1, editId: null, q: '', custom: false, cItem: '', cPrice: '' });
+// 甜度、冰量不預設，要自己點選（以前預設正常糖正常冰，常常忘記改）
+const newForm = () => ({ shopId: '', cat: '', item: '', size: '', sugar: '', ice: '', tops: [], note: '', qty: 1, editId: null, q: '', custom: false, cItem: '', cPrice: '' });
 const defaultTitle = () => { const d = new Date(); return `${d.getMonth() + 1}/${d.getDate()} 訂購團`; };
 
 const S = {
@@ -35,6 +37,9 @@ const S = {
   who: loadWho(),
   f: newForm(),
   favQty: 1,
+  view: store.get(VIEW_KEY) === 'list' ? 'list' : 'grid', // 品項大圖／清單
+  barOpen: false, // 團的「管理」按鈕是否展開
+  needWho: false, // 沒選名字就點品項時，閃一下「你是誰」
   modal: null,
   armed: null,
   busy: false,
@@ -97,6 +102,33 @@ const shopTag = (o, session) => {
 };
 const sessionOrders = (session) => (S.data?.orders ?? []).filter((o) => o.session_id === session?.id);
 const allPeople = (units) => units.flatMap((u) => u.members.map((name) => ({ unit: u.name, name })));
+// 資料庫執行過 upgrade-05 才有截止時間、已付款欄位；沒有就不顯示這兩個功能
+const hasDeadline = () => sessions().some((s) => 'deadline' in s);
+const hasPaid = () => (S.data?.orders ?? []).some((o) => 'paid' in o);
+// 名單上這個名字所屬的單位（手動輸入姓名時自動對到單位）
+const rosterUnitOf = (name) => (name ? S.data?.units.find((u) => u.members.includes(name))?.name ?? '' : '');
+const pad2 = (n) => String(n).padStart(2, '0');
+const hhmm = (d) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+// 截止時間：顯示文字、剩幾分鐘、是否已過
+function deadlineInfo(s) {
+  if (!s?.deadline) return null;
+  const t = new Date(s.deadline);
+  if (Number.isNaN(t.getTime())) return null;
+  const now = new Date();
+  const left = Math.ceil((t - now) / 60000);
+  const at = `${t.toDateString() === now.toDateString() ? '' : `${t.getMonth() + 1}/${t.getDate()} `}${hhmm(t)}`;
+  const leftText = left <= 0 ? '已截止' : left >= 60 ? `剩 ${Math.floor(left / 60)} 小時${left % 60 ? ` ${left % 60} 分` : ''}` : `剩 ${left} 分鐘`;
+  return { at, left, passed: left <= 0, soon: left > 0 && left <= 15, text: `${at} 截止・${leftText}` };
+}
+// 「HH:MM」換成截止時間；比現在早就當作明天
+function deadlineFromTime(time) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time ?? '');
+  if (!m) return null;
+  const d = new Date();
+  d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  if (d < new Date(Date.now() - 60000)) d.setDate(d.getDate() + 1);
+  return d;
+}
 
 function syncUrl() {
   const cur = current();
@@ -317,7 +349,6 @@ function viewApp() {
     return head + (S.error ? `<p class="err">讀取失敗：${esc(S.error)} ${btn('reload', '重試', { cls: 'sm' })}</p>` : '<div class="skeleton"></div>');
   }
   const cur = current();
-  const tabs = [['order', '訂購'], ['summary', '彙總'], ['menu', '菜單'], ['roster', '名單']];
   let pane;
   if (S.tab === 'order') pane = cur ? viewOrder(cur) : '<p class="empty">還沒有任何團。按上方「開新團」開始吧！</p>';
   else if (S.tab === 'summary') pane = cur ? viewSummary(cur) : '<p class="empty">還沒有任何團。</p>';
@@ -325,7 +356,7 @@ function viewApp() {
   else pane = S.tab === 'menu' ? viewMenu() : viewRoster();
   return `${head}
     ${S.error ? `<p class="err">更新失敗：${esc(S.error)}</p>` : ''}
-    ${viewSessionBar(cur)}
+    ${S.tab === 'order' || S.tab === 'summary' ? viewSessionBar(cur) : ''}
     <main class="pane">${pane}</main>
     ${DEMO ? `<p class="foot">示範模式：資料只存在這個分頁，重新整理就會還原。管理密碼 <code>${esc(S.backend.demoPassword)}</code></p>` : ''}`;
 }
@@ -333,17 +364,24 @@ function viewApp() {
 function viewSessionBar(cur) {
   const list = sessions();
   const opts = list.map((s) => `<option value="${esc(s.id)}" ${s.id === cur?.id ? 'selected' : ''}>${esc(s.title)}・${esc(shopNames(s))}${s.status === 'closed' ? '（已結束）' : ''}</option>`).join('');
+  const dl = cur?.status === 'open' ? deadlineInfo(cur) : null;
+  const badge = !cur ? '' : cur.status !== 'open' ? '<span class="badge">已結束</span>'
+    : dl?.passed ? '<span class="badge warn">已過截止時間</span>' : '<span class="badge ok">訂購中</span>';
   return `<section class="bar">
     <div class="bar-pick">
       <select data-change="session" aria-label="選擇團" ${list.length ? '' : 'disabled'}>${list.length ? opts : '<option>還沒有任何團</option>'}</select>
-      ${btn('newSession', '＋ 開新團', { cls: 'primary' })}
+      ${cur
+        ? `${btn('share', '🔗<span class="bl">分享連結</span>', { cls: 'sm', attrs: 'aria-label="複製分享連結" title="複製連結，貼到 LINE 給同事"' })}
+          <button type="button" class="btn sm ${S.barOpen ? 'pressed' : ''}" data-act="toggleBar" aria-expanded="${S.barOpen}" title="開團、截止時間、店家、成員、結束訂購">⚙️<span class="bl">管理</span></button>`
+        : btn('newSession', '＋ 開新團', { cls: 'primary' })}
     </div>
-    ${cur ? `<div class="bar-actions">
-      <span class="badge ${cur.status === 'open' ? 'ok' : ''}">${cur.status === 'open' ? '訂購中' : '已結束'}</span>
-      ${btn('share', '🔗 複製分享連結', { cls: 'sm' })}
+    ${cur ? `<div class="bar-info">${badge}${dl ? `<span class="dl ${dl.passed ? 'over' : dl.soon ? 'soon' : ''}">⏰ ${esc(dl.text)}</span>` : ''}</div>` : ''}
+    ${cur && S.barOpen ? `<div class="bar-actions">
+      ${btn('newSession', '＋ 開新團', { cls: 'primary sm' })}
+      ${hasDeadline() && cur.status === 'open' ? btn('editDeadline', cur.deadline ? '⏰ 改截止時間' : '⏰ 設截止時間', { cls: 'sm' }) : ''}
       ${btn('editShops', `🏪 店家（${sessionShopIds(cur).length}）`, { cls: 'sm' })}
       ${btn('editParticipants', `👥 參加成員${cur.participants ? `（${cur.participants.length} 人）` : '（全部）'}`, { cls: 'sm' })}
-      ${cur.status === 'open' ? btn('close', '結束訂購', { cls: 'sm', disabled: S.busy }) : btn('reopen', '重新開放', { cls: 'sm', disabled: S.busy })}
+      ${cur.status === 'open' ? btn('close', '⏹ 結束訂購', { cls: 'sm', disabled: S.busy }) : btn('reopen', '↺ 重新開放', { cls: 'sm', disabled: S.busy })}
       ${cur.status === 'closed' ? confirmBtn(`delSession:${cur.id}`, '🗑️ 刪除這個團', '再按一次刪除（訂單一併刪除）') : ''}
     </div>` : ''}
   </section>`;
@@ -365,6 +403,10 @@ function viewOrder(session) {
   if (!shop) return '<p class="empty">這個團的店家已被刪除，請重新開一團。</p>';
   const { units, orders: all } = S.data;
   const open = session.status === 'open';
+  // 過了截止時間就停止點餐（還沒按「結束訂購」也一樣），開團的人可以延長
+  const dl = deadlineInfo(session);
+  const late = open && !!dl?.passed;
+  const canOrder = open && !late;
   const restricted = !!session.participants;
   const f = S.f;
   const kind = kindOf(shop);
@@ -390,7 +432,7 @@ function viewOrder(session) {
   const cats = [...new Set(shop.items.map((i) => i.c).filter(Boolean))];
   const cat = cats.includes(f.cat) ? f.cat : '';
   const filtered = shop.items.filter((i) => (!q || i.n.toLowerCase().includes(q)) && (!cat || i.c === cat));
-  const itemRow = (i) => `<li><button type="button" class="menu-item ${f.item === i.n ? 'on' : ''}" data-act="pickItem" data-v="${esc(i.n)}">
+  const itemRow = (i) => `<li><button type="button" class="menu-item ${f.item === i.n ? 'on' : ''}" data-act="pickItem" data-v="${esc(i.n)}" data-k="mi-${esc(i.n)}">
           <span class="tile">${tileHtml(i.n, kind, shop.name)}</span>
           <span class="nm">${esc(i.n)}</span>
           <span class="prices">${shop.sizes.map((s, k) => (i.p[k] != null ? `${esc(s)} $${i.p[k]}` : null)).filter(Boolean).join(' / ')}</span>
@@ -406,10 +448,11 @@ function viewOrder(session) {
   const sheetOpen = !!(f.item || f.custom);
 
   return `
-    ${open ? '' : '<div class="closed">這個團已結束訂購，只能查看。需要加點請按上方「重新開放」。</div>'}
+    ${open ? '' : '<div class="closed">這個團已結束訂購，只能查看。需要加點，請開團的人在上方「⚙️ 管理」按「重新開放」。</div>'}
+    ${late ? `<div class="closed">已過截止時間（${esc(dl.at)}），停止點餐。需要加點，請開團的人在上方「⚙️ 管理」延長截止時間。</div>` : ''}
     <div class="ord">
     <div class="ord-side">
-    <section class="card ord-who">
+    <section class="card ord-who ${S.needWho ? 'need' : ''}" id="who">
       <h3>你是誰？</h3>
       <div class="who">
         <select data-change="whoUnit" aria-label="選擇單位">
@@ -423,6 +466,12 @@ function viewOrder(session) {
               ${members.map((m) => `<option value="${esc(m)}" ${m === name ? 'selected' : ''}>${esc(m)}${orders.some((o) => o.name === m) ? '（已訂）' : ''}</option>`).join('')}
             </select>`
           : `<input type="text" data-k="whoName" data-bind="who.name" data-rerender maxlength="40" placeholder="輸入你的姓名" value="${esc(S.who.name)}">`}
+        ${!unitObj && S.who.unit === MANUAL ? (rosterUnitOf(name)
+          ? `<p class="who-extra hint">✓ 名單上找到你：${esc(rosterUnitOf(name))}</p>`
+          : units.length ? `<select class="who-extra" data-change="whoMunit" aria-label="你的單位">
+              <option value="">你的單位（選填，彙總會分到這個單位）</option>
+              ${units.map((u) => `<option value="${esc(u.name)}" ${S.who.munit === u.name ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}
+            </select>` : '') : ''}
       </div>
     </section>
     ${name ? `<section class="card ord-mine">
@@ -430,14 +479,14 @@ function viewOrder(session) {
       ${mine.length ? `<ul class="list">${mine.map((o) => `<li>
         <span class="mt">${((sh) => tileHtml(o.item, kindOf(sh), sh?.name))(allShops().find((s) => s.id === orderShopId(o, session)))}</span>
         <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)} <b class="money">${o.price != null ? `$${o.price}` : ''}</b></span>
-        ${open ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
+        ${canOrder ? `${btn('editOrder', '✏️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="修改"` })}${btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy })}` : ''}
       </li>`).join('')}</ul>
       <div class="mine-total"><span>${esc(countText(mine, session, allShops()))}</span><b>$${mineSum}</b></div>` : '<p class="empty">還沒有訂單，點左邊的品項加入。</p>'}
     </section>` : ''}
-    ${expected.length ? `<div class="ord-pending">${viewPending(pendingPeople(orders, units, session), open)}</div>` : ''}
+    ${expected.length ? `<div class="ord-pending">${viewPending(pendingPeople(orders, units, session), canOrder)}</div>` : ''}
     </div>
     <div class="ord-main">
-    ${favs.length && open ? `<section class="card">
+    ${favs.length && canOrder ? `<section class="card">
       <h3 class="row-h">常點的（一鍵再訂）${stepper('favQty', S.favQty, `再訂${unit}數`)}</h3>
       <ul class="favs">${favs.map((x, i) => `<li>
         <button type="button" class="fav-text" data-act="loadFav" data-i="${i}" title="帶入下方表單修改">
@@ -450,9 +499,17 @@ function viewOrder(session) {
     <section class="card" id="drink">
       ${shopList.length > 1 ? `<div class="shoptabs" role="group" aria-label="選擇店家">${shopList.map((s) => `<button type="button" class="shop-tile ${s.id === shop.id ? 'on' : ''}" data-act="pickShop" data-v="${esc(s.id)}" aria-pressed="${s.id === shop.id}" ${f.editId ? 'disabled' : ''}><span class="kind ${kindOf(s) === 'drink' ? 'd' : ''}">${KIND_LABEL[kindOf(s)]}</span><span class="tile">${shopTile(s)}</span><span class="l">${esc(s.name)}</span></button>`).join('')}</div>` : ''}
       <h3 class="row-h">${esc(shopList.length > 1 ? '選' + label : shop.name)}${f.editId ? '（修改中）' : ''}<span class="shop">${shopList.length > 1 ? esc(shop.name) + tel : tel.slice(1)}</span></h3>
-      <input type="search" class="search" data-k="q" data-bind="f.q" data-rerender placeholder="搜尋${label}" value="${esc(f.q)}">
-      ${cats.length ? `<div class="chips cats">${['', ...cats].map((c) => `<button type="button" class="chip sm ${c === cat ? 'on' : ''}" data-act="pickCat" data-v="${esc(c)}" aria-pressed="${c === cat}">${c ? esc(c) : '全部'}</button>`).join('')}</div>` : ''}
-      <ul class="menu" data-scroll="menu">
+      ${name || !canOrder ? '' : `<p class="who-tip">👋 先在「你是誰」選好名字，再點${label}。</p>`}
+      <div class="search-row">
+        <input type="search" class="search" data-k="q" data-bind="f.q" data-rerender placeholder="搜尋${label}" value="${esc(f.q)}">
+        <div class="seg" role="group" aria-label="品項顯示方式">${[['grid', '▦ 大圖'], ['list', '☰ 清單']].map(([v, l]) => `<button type="button" class="${S.view === v ? 'on' : ''}" data-act="setView" data-v="${v}" aria-pressed="${S.view === v}">${l}</button>`).join('')}</div>
+      </div>
+      ${cats.length ? `<div class="cat-bar">
+        <button type="button" class="cat-arr" data-act="catScroll" data-d="-1" aria-label="分類往左捲">‹</button>
+        <div class="chips cats">${['', ...cats].map((c) => `<button type="button" class="chip sm ${c === cat ? 'on' : ''}" data-act="pickCat" data-v="${esc(c)}" aria-pressed="${c === cat}">${c ? esc(c) : '全部'}</button>`).join('')}</div>
+        <button type="button" class="cat-arr" data-act="catScroll" data-d="1" aria-label="分類往右捲">›</button>
+      </div>` : ''}
+      <ul class="menu ${S.view === 'list' ? 'as-list' : ''}" data-scroll="menu">
         ${menuRows}
         ${filtered.length ? '' : `<li class="empty">找不到符合的${label}</li>`}
       </ul>
@@ -474,8 +531,8 @@ function viewOrder(session) {
             </div>`
           : ''}
         <label class="lbl">${kind === 'meal' ? '份量／口味' : '規格'}</label>${chips('f.size', shop.sizes, f.size, missing)}
-        ${kind === 'drink' ? `<label class="lbl">甜度</label>${chips('f.sugar', SUGAR_OPTIONS, f.sugar)}
-        <label class="lbl">冰量</label>${chips('f.ice', ICE_OPTIONS, f.ice)}` : ''}
+        ${kind === 'drink' ? `<label class="lbl">甜度${f.sugar ? '' : ' <em class="req">請選</em>'}</label>${chips('f.sugar', SUGAR_OPTIONS, f.sugar)}
+        <label class="lbl">冰量${f.ice ? '' : ' <em class="req">請選</em>'}</label>${chips('f.ice', ICE_OPTIONS, f.ice)}` : ''}
         ${shop.toppings.length ? `<label class="lbl">${topWord}（可多選）</label><div class="chips">${shop.toppings.map((t) => {
           const on = f.tops.includes(t.n);
           return `<button type="button" class="chip ${on ? 'on' : ''}" data-act="toggleTop" data-v="${esc(t.n)}" aria-pressed="${on}">${esc(t.n)}${t.p > 0 ? ` +$${t.p}` : ''}</button>`;
@@ -485,7 +542,7 @@ function viewOrder(session) {
         <div class="submit-row">
           <div class="price">${price != null ? `$${price * (f.editId ? 1 : f.qty)}` : '—'}${!f.editId && f.qty > 1 && price != null ? `<small> $${price} × ${f.qty}</small>` : ''}</div>
           ${f.editId ? btn('cancelEdit', '取消修改') : stepper('f.qty', f.qty, `${unit}數`)}
-          ${btn('submitOrder', f.editId ? '儲存修改' : f.qty > 1 ? `加入 ${f.qty} ${unit}` : '加入訂單', { cls: 'primary lg', disabled: !open || S.busy })}
+          ${btn('submitOrder', f.editId ? '儲存修改' : f.qty > 1 ? `加入 ${f.qty} ${unit}` : '加入訂單', { cls: 'primary lg', disabled: !canOrder || S.busy })}
         </div>
       </div>` : ''}
     ${mine.length && !sheetOpen ? `<button type="button" class="cartbar" data-act="toMine"><span>查看我的訂單<small>${esc(countText(mine, session, allShops()))}</small></span><span>$${mineSum}</span></button>` : ''}
@@ -513,13 +570,42 @@ const NO_CAT = '\u0000none';
 const shopTile = (shop) => tileHtml(shop.items.find((i) => photoFor(shop.name, i.n))?.n ?? shop.name, kindOf(shop), shop.name);
 
 // 手機固定在畫面底部、電腦放在頁首（用 CSS 切換）
-const tabsNav = () => `<nav class="tabs" role="tablist">${[['order', '訂購'], ['summary', '彙總'], ['menu', '菜單'], ['roster', '名單']].map(([k, l]) => `<button type="button" role="tab" class="tab ${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}" data-act="tab" data-v="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[k]}</svg>${l}</button>`).join('')}</nav>`;
+// 菜單、名單分頁只有管理者看得到（同事只需要訂購、彙總）
+const tabList = () => [['order', '訂購'], ['summary', '彙總'], ...(S.pw || S.tab === 'menu' || S.tab === 'roster' ? [['menu', '菜單'], ['roster', '名單']] : [])];
+const tabsNav = () => `<nav class="tabs n${tabList().length}" role="tablist">${tabList().map(([k, l]) => `<button type="button" role="tab" class="tab ${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}" data-act="tab" data-v="${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[k]}</svg>${l}</button>`).join('')}</nav>`;
 
 const stepper = (bind, value, label) => `<span class="stepper" aria-label="${esc(label)}">
   <button type="button" class="step" data-act="step" data-bind="${bind}" data-d="-1" ${value <= 1 ? 'disabled' : ''} aria-label="減少">−</button>
   <span class="step-v">${value}</span>
   <button type="button" class="step" data-act="step" data-bind="${bind}" data-d="1" ${value >= 30 ? 'disabled' : ''} aria-label="增加">＋</button>
 </span>`;
+
+// 品項彙總：同一個品項有好幾種做法（甜度、冰量、加料不同）時，先列品項小計，再列各種做法
+function itemRows(orders) {
+  const byItem = new Map();
+  for (const r of aggregate(orders)) {
+    const k = `${r.shop_id ?? ''}|${r.item}`;
+    if (!byItem.has(k)) byItem.set(k, []);
+    byItem.get(k).push(r);
+  }
+  return [...byItem.values()].map((list) => {
+    const cnt = list.reduce((s, r) => s + r.count, 0);
+    const tot = list.reduce((s, r) => s + r.total, 0);
+    if (list.length === 1) return `<tr><td>${esc(drinkLabel(list[0]))}</td><td class="n">${cnt}</td><td class="n">$${tot}</td></tr>`;
+    return `<tr class="grp"><td>${esc(list[0].item)} <small>${list.length} 種做法</small></td><td class="n">${cnt}</td><td class="n">$${tot}</td></tr>${list.map((r) =>
+      `<tr class="var"><td>${esc(drinkLabel({ ...r, item: '' }).trim() || '（一般）')}</td><td class="n">${r.count}</td><td class="n">$${r.total}</td></tr>`).join('')}`;
+  }).join('');
+}
+
+// 一個單位裡，依人整理訂單（同一人點好幾樣合在一起，方便收錢）
+function peopleOf(orders) {
+  const map = new Map();
+  for (const o of orders) {
+    if (!map.has(o.name)) map.set(o.name, []);
+    map.get(o.name).push(o);
+  }
+  return [...map.entries()].map(([name, list]) => ({ name, orders: list, total: totalOf(list), paid: list.every((o) => o.paid === true) }));
+}
 
 function viewSummary(session) {
   const { units } = S.data;
@@ -531,10 +617,14 @@ function viewSummary(session) {
   const byShop = groupByShop(orders, session, shops).filter((g) => g.orders.length);
   const multi = byShop.length > 1;
   const groups = groupByUnit(orders, units, session).filter((g) => g.orders.length > 0);
+  const paidOn = hasPaid();
+  const everyone = peopleOf(orders);
+  const paidPeople = everyone.filter((p) => p.paid);
   return `<section class="card">
       <div class="row-h"><h3>品項彙總</h3><div class="total">${esc(countText(orders, session, shops))}・$${totalOf(orders)}</div></div>
+      ${paidOn ? `<div class="paid-sum ${paidPeople.length === everyone.length ? 'all' : ''}">💰 已收 <b>$${paidPeople.reduce((s, p) => s + p.total, 0)}</b> / $${totalOf(orders)}（${paidPeople.length}/${everyone.length} 人）</div>` : ''}
       ${byShop.map((g) => `${multi ? `<div class="row-h shop-h"><b>${KIND_ICON[g.kind]} ${esc(g.name)}</b><span class="sub">${g.orders.length} ${KIND_UNIT[g.kind]}・$${totalOf(g.orders)}</span></div>` : ''}
-      <div class="scroller"><table><thead><tr><th>品項</th><th class="n">數量</th><th class="n">金額</th></tr></thead><tbody>${aggregate(g.orders).map((r) => `<tr><td>${esc(drinkLabel(r))}</td><td class="n">${r.count}</td><td class="n">$${r.total}</td></tr>`).join('')}<tr class="tot"><td>合計</td><td class="n">${g.orders.length}</td><td class="n">$${totalOf(g.orders)}</td></tr></tbody></table></div>`).join('')}
+      <div class="scroller"><table><thead><tr><th>品項</th><th class="n">數量</th><th class="n">金額</th></tr></thead><tbody>${itemRows(g.orders)}<tr class="tot"><td>合計</td><td class="n">${g.orders.length}</td><td class="n">$${totalOf(g.orders)}</td></tr></tbody></table></div>`).join('')}
       <div class="btns">
         ${btn('copySummary', `📋 複製彙總（給店家${multi ? '，每家一段' : ''}）`, { cls: 'sm' })}
         ${btn('copyDetail', '📋 複製明細（Excel）', { cls: 'sm' })}
@@ -543,13 +633,21 @@ function viewSummary(session) {
       </div>
     </section>
     ${pending.length ? viewPending(pending, false) : ''}
-    ${groups.map((g) => `<section class="card">
-      <div class="row-h"><h3>${esc(g.unit)}</h3><div class="sub">${esc(countText(g.orders, session, shops))}・$${totalOf(g.orders)}</div></div>
-      <ul class="list">${g.orders.map((o) => `<li>
-        <span class="who-n">${esc(o.name)}</span><span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)}</span><span class="money">${o.price != null ? `$${o.price}` : ''}</span>
-        ${open ? btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除"`, disabled: S.busy }) : ''}
+    ${groups.map((g) => {
+      const people = peopleOf(g.orders);
+      return `<section class="card">
+      <div class="row-h"><h3>${esc(g.unit)}</h3><div class="sub">${esc(countText(g.orders, session, shops))}・$${totalOf(g.orders)}${paidOn ? `・已收 ${people.filter((p) => p.paid).length}/${people.length} 人` : ''}</div></div>
+      <ul class="people">${people.map((p) => `<li class="person ${paidOn && p.paid ? 'is-paid' : ''}">
+        <div class="p-head"><span class="who-n">${esc(p.name)}</span><span class="money">$${p.total}</span>
+          ${paidOn ? `<button type="button" class="paid ${p.paid ? 'on' : ''}" data-act="togglePaid" data-name="${esc(p.name)}" data-v="${p.paid ? 0 : 1}" aria-pressed="${p.paid}" ${S.busy ? 'disabled' : ''} title="${p.paid ? '按一下改回未付' : '收到錢後按一下'}">${p.paid ? '✓ 已付' : '未付'}</button>` : ''}
+        </div>
+        <ul class="p-orders">${p.orders.map((o) => `<li>
+          <span class="grow">${esc(drinkLabel(o))}${customTag(o)}${shopTag(o, session)}</span>${p.orders.length > 1 ? `<span class="money">${o.price != null ? `$${o.price}` : ''}</span>` : ''}
+          ${open ? btn('delOrder', '🗑️', { cls: 'icon', attrs: `data-id="${esc(o.id)}" aria-label="刪除 ${esc(p.name)} 的這筆訂單"`, disabled: S.busy }) : ''}
+        </li>`).join('')}</ul>
       </li>`).join('')}</ul>
-    </section>`).join('')}`;
+    </section>`;
+    }).join('')}`;
 }
 
 function viewMenu() {
@@ -568,8 +666,9 @@ function viewMenu() {
     && (!m.noPhoto || !photoFor(d.name, it.n))) : [];
   const catChip = (v, label, n) => `<button type="button" class="chip ${m.cat === v ? 'on' : ''}" data-act="menuCat" data-v="${esc(v)}" aria-pressed="${m.cat === v}">${esc(label)}<small> ${n}</small></button>`;
   return `<section class="card">
-      <h3>店家（飲料店、餐點店）</h3>
-      ${shops.length ? `<select data-change="menuShop" aria-label="選擇店家">${shops.map((s) => `<option value="${esc(s.id)}" ${s.id === m.selId ? 'selected' : ''}>${KIND_ICON[kindOf(s)]} ${esc(s.name)}${s.phone ? `・${esc(s.phone)}` : ''}（${s.items.length} 品項）</option>`).join('')}</select>` : ''}
+      <div class="row-h"><h3>店家（飲料店、餐點店）</h3><span class="sub">${shops.length} 家</span></div>
+      ${shops.length ? `<select data-change="menuShop" aria-label="選擇店家">${shopOptions(shops, m.selId)}</select>` : ''}
+      <details class="add-shop" ${shops.length ? '' : 'open'}><summary>＋ 新增店家</summary>
       <div class="stack">
         <input type="text" data-k="newShopName" data-bind="menu.newName" data-rerender maxlength="60" placeholder="新增店家名稱，例如：五十嵐、鹽酥雞攤" value="${esc(m.newName)}">
         ${kindChips('menu.newKind', m.newKind)}
@@ -582,6 +681,7 @@ function viewMenu() {
         <span>手上有菜單檔（CSV、Excel 複製的表格）？一步建好店家和品項：</span>
         ${btn('importNewShop', '📥 從菜單檔建立新店家', { cls: 'sm' })}
       </div>
+      </details>
     </section>
     ${d ? `<section class="card">
       <h3>店家設定</h3>
@@ -597,6 +697,7 @@ function viewMenu() {
           ${d.sizes.length > 1 ? btn('delSize', '✕', { cls: 'icon', attrs: `data-i="${i}" aria-label="刪除規格"` }) : ''}</div>`).join('')}
         ${d.sizes.length < 8 ? btn('addSize', '＋ 新增規格', { cls: 'sm' }) : ''}
       </div>
+      <div class="danger-zone"><span class="hint">不再訂這家店了？刪除後，它的菜單會一起刪掉。</span>${confirmBtn(`delShop:${m.selId}`, '🗑️ 刪除這家店', '再按一次刪除這家店')}</div>
     </section>
     <section class="card">
       <div class="row-h"><h3>品項與價格（${d.items.length}）</h3>
@@ -610,14 +711,16 @@ function viewMenu() {
       ${d.items.length ? '' : `<div class="empty">還沒有品項。<div class="btns center">${btn('importMenu', '⬆️ 匯入菜單', { cls: 'primary' })}${btn('addItem', '＋ 新增品項')}</div></div>`}
       ${d.items.length && !visible.length ? '<p class="empty">沒有符合的品項。</p>' : ''}
       <datalist id="catlist">${[...new Set(d.items.map((i) => i.c).filter(Boolean))].map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist>
-      <ul class="items">${visible.map(({ it, idx }) => `<li class="item has-tile">
+      ${visible.length ? `<p class="hint">點欄位就能直接改，改完記得按最下面的「儲存菜單」。</p>
+      <div class="irow head" aria-hidden="true"><span></span><span>品名</span><span>分類</span><span class="i-prices">${d.sizes.map((s) => `<span class="pcell">${esc(s)}</span>`).join('')}</span><span></span></div>` : ''}
+      <ul class="items compact">${visible.map(({ it, idx }) => `<li class="irow" data-k="row-${it.key}">
         <div class="item-tile">${tileHtml(it.n, d.kind, d.name)}</div>
-        <div class="item-body"><div class="item-top"><input type="text" data-k="in-${it.key}" data-bind="menu.draft.items.${idx}.n" data-dirty="menu" maxlength="100" placeholder="品名" value="${esc(it.n)}">
-          ${btn('delItem', '🗑️', { cls: 'icon', attrs: `data-i="${idx}" aria-label="刪除品項"` })}</div>
-        <div class="item-cat"><input type="text" data-k="ic-${it.key}" data-bind="menu.draft.items.${idx}.c" data-dirty="menu" maxlength="20" list="catlist" placeholder="分類（選填，例如：${d.kind === 'meal' ? '炸物、烤肉、蛋糕點心' : '奶茶類'}）" value="${esc(it.c)}"></div>
-        <div class="item-prices">${d.sizes.map((s, si) => `<label class="pcell"><span>${esc(s)}</span>
-          <input type="text" inputmode="numeric" data-k="ip-${it.key}-${si}" data-price="${idx}:${si}" placeholder="—" value="${it.p[si] ?? ''}"></label>`).join('')}</div>
-      </div></li>`).join('')}</ul>
+        <input type="text" class="i-name" data-k="in-${it.key}" data-bind="menu.draft.items.${idx}.n" data-dirty="menu" maxlength="100" placeholder="品名" aria-label="品名" value="${esc(it.n)}">
+        <input type="text" class="i-cat" data-k="ic-${it.key}" data-bind="menu.draft.items.${idx}.c" data-dirty="menu" maxlength="20" list="catlist" placeholder="分類" aria-label="分類" value="${esc(it.c)}">
+        <div class="i-prices">${d.sizes.map((s, si) => `<label class="pcell"><span>${esc(s)}</span>
+          <input type="text" inputmode="numeric" data-k="ip-${it.key}-${si}" data-price="${idx}:${si}" placeholder="—" aria-label="${esc(s)}價格" value="${it.p[si] ?? ''}"></label>`).join('')}</div>
+        ${btn('delItem', '🗑️', { cls: 'icon i-del', attrs: `data-i="${idx}" aria-label="刪除品項 ${esc(it.n)}"` })}
+      </li>`).join('')}</ul>
     </section>
     <section class="card">
       <div class="row-h"><h3>${d.kind === 'meal' ? '加購' : '加料'}（${d.toppings.length}）</h3>${btn('addTop', d.kind === 'meal' ? '＋ 新增加購' : '＋ 新增加料', { cls: 'sm' })}</div>
@@ -632,10 +735,16 @@ function viewMenu() {
       <div>${btn('pasteTops', '加入這些加料', { cls: 'sm', disabled: !m.topPaste.trim() })}</div>
     </section>
     <div class="save-bar">
-      ${confirmBtn(`delShop:${m.selId}`, '刪除這家店', '再按一次刪除這家店')}
+      <span class="hint">${m.dirty ? '有尚未儲存的修改' : '菜單已是最新'}</span>
       ${btn('saveShop', `💾 ${m.dirty ? '儲存菜單' : '已儲存'}`, { cls: 'primary lg', disabled: !m.dirty || S.busy })}
     </div>` : ''}`;
 }
+
+// 店家下拉選單：依飲料店／餐點店分組、照店名排序，同一家的分店會排在一起
+const shopOptions = (shops, sel) => ['drink', 'meal'].map((k) => {
+  const list = shops.filter((s) => kindOf(s) === k).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+  return list.length ? `<optgroup label="${KIND_ICON[k]} ${KIND_LABEL[k]}店">${list.map((s) => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)}（${s.items.length} 品項）</option>`).join('')}</optgroup>` : '';
+}).join('');
 
 function viewRoster() {
   const r = S.roster;
@@ -699,6 +808,15 @@ function viewShopPicker(shopIds) {
   <p class="hint">${shopIds.length > 1 ? `主要店家：${esc(shops.find((s) => s.id === shopIds[0])?.name ?? '')}（同事進來先看到的店）` : '再按其他店家，同一個團就能同時點飲料和餐點。'}</p>`;
 }
 
+// 截止時間欄位（開新團、改截止時間共用）：快速按鈕＋自己選時間
+function deadlineFields(md) {
+  const d = deadlineFromTime(md.time);
+  const quick = [['不設定', ''], ['30 分鐘後', 30], ['1 小時後', 60], ['2 小時後', 120]];
+  return `<div class="chips">${quick.map(([l, v]) => `<button type="button" class="chip sm" data-act="dlQuick" data-v="${v}">${l}</button>`).join('')}</div>
+    <div class="dl-row"><input type="time" data-k="dlTime" data-bind="modal.time" data-rerender value="${esc(md.time)}" aria-label="截止時間">
+    <span class="hint">${d ? `＝ ${d.toDateString() === new Date().toDateString() ? '今天' : '明天'} ${hhmm(d)} 截止` : '沒有截止時間'}</span></div>`;
+}
+
 function viewModal() {
   const md = S.modal;
   const shell = (title, desc, body, foot, cls = '') => `<div class="overlay" data-act="overlay"><div class="dialog ${cls}" role="dialog" aria-modal="true" aria-label="${esc(title)}">
@@ -719,7 +837,8 @@ function viewModal() {
       <label class="lbl">這次要訂的人</label>
       ${chips('modal.who', ['名單上所有人', '指定這次的成員'], md.who)}
       ${md.who === '指定這次的成員' ? viewPicker(md.picked) : ''}
-      <p class="hint">開團後，「訂購」和「彙總」會顯示這些人誰還沒訂。</p>`,
+      <p class="hint">開團後，「訂購」和「彙總」會顯示這些人誰還沒訂。</p>
+      ${hasDeadline() ? `<label class="lbl">截止時間（選填）</label>${deadlineFields(md)}<p class="hint">時間到了，同事的畫面會停止點餐。</p>` : ''}`,
       btn('createSession', '開團', { cls: 'primary', disabled: S.busy || !shops.length || !md.shopIds.length }));
   }
   if (md.type === 'shops') {
@@ -738,6 +857,34 @@ function viewModal() {
         <dt>金額</dt><dd class="money">$${md.price * md.qty}${md.qty > 1 ? `<small>（$${md.price} × ${md.qty}）</small>` : ''}</dd>
       </dl>`,
       btn('closeModal', '返回修改') + btn('confirmOrderGo', S.busy ? '送出中…' : '確定送出', { cls: 'primary', attrs: 'autofocus', disabled: S.busy }));
+  }
+  if (md.type === 'confirmDel') {
+    const me = S.who.name.trim();
+    return shell('刪除這筆訂單？', '刪除後就不見了，要的話得重新點。',
+      `${me && me !== md.name ? `<div class="warn">這是 <b>${esc(md.name)}</b> 的訂單，不是你（${esc(me)}）的。</div>` : ''}
+      <dl class="confirm-list">
+        <dt>訂購人</dt><dd>${esc(md.unit ? `${md.unit}・${md.name}` : md.name)}</dd>
+        <dt>品項</dt><dd>${esc(md.label)}</dd>
+        <dt>金額</dt><dd class="money">${md.price != null ? `$${md.price}` : '—'}</dd>
+      </dl>`,
+      btn('closeModal', '不要刪') + btn('delOrderGo', S.busy ? '刪除中…' : '確定刪除', { cls: 'danger-solid', disabled: S.busy }));
+  }
+  if (md.type === 'confirmClose') {
+    const cur = current();
+    const orders = sessionOrders(cur);
+    const pend = pendingPeople(orders, S.data.units, cur).flatMap((g) => g.names);
+    return shell('結束訂購？', '結束後，同事就不能再新增、修改或刪除訂單。之後還要加點，可以按「重新開放」。',
+      `<dl class="confirm-list">
+        <dt>團</dt><dd>${esc(cur.title)}</dd>
+        <dt>目前</dt><dd>${orders.length ? `${esc(countText(orders, cur, allShops()))}・$${totalOf(orders)}` : '還沒有人訂'}</dd>
+        ${pend.length ? `<dt>還沒訂</dt><dd>${pend.length} 人：${esc(pend.slice(0, 8).join('、'))}${pend.length > 8 ? ' 等' : ''}</dd>` : ''}
+      </dl>`,
+      btn('closeModal', '先不要') + btn('closeGo', S.busy ? '處理中…' : '確定結束訂購', { cls: 'primary', attrs: 'autofocus', disabled: S.busy }));
+  }
+  if (md.type === 'deadline') {
+    return shell('截止時間', '時間到了，同事的畫面會停止點餐（不會自動結束訂購，收單後請按「結束訂購」）。',
+      deadlineFields(md),
+      btn('closeModal', '取消') + btn('deadlineSave', S.busy ? '儲存中…' : '儲存', { cls: 'primary', disabled: S.busy }));
   }
   if (md.type === 'participants') {
     return shell('調整參加成員', '勾選這個團要訂的人。已經訂的人不會因為取消勾選而被刪除訂單。', viewPicker(md.picked),
@@ -899,6 +1046,17 @@ function editRoster(fn) {
 
 // ---------------------------------------------------------------- 操作
 
+// 還沒選名字就點飲料：提醒並捲到「你是誰」
+function needName() {
+  if (S.who.name.trim()) return false;
+  toast('請先在「你是誰」選好名字', 'err');
+  S.needWho = true;
+  render();
+  document.getElementById('who')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { S.needWho = false; render(); }, 2500);
+  return true;
+}
+
 function orderFields(o, shop) {
   const cur = current();
   const expected = expectedPeople(cur, S.data.units);
@@ -906,7 +1064,9 @@ function orderFields(o, shop) {
   const meal = kindOf(shop) === 'meal';
   return {
     shop_id: shop.id,
-    unit: isRosterUnit ? S.who.unit : '',
+    // 手動輸入姓名時：名單上找得到就用名單的單位，找不到就用自己選的單位
+    unit: isRosterUnit ? S.who.unit
+      : (rosterUnitOf(S.who.name.trim()) || (S.data.units.some((u) => u.name === S.who.munit) ? S.who.munit : '')),
     name: S.who.name.trim(),
     item: o.item, size: o.size, sugar: meal ? '' : o.sugar, ice: meal ? '' : o.ice, note: (o.note ?? '').trim(),
     toppings: o.toppings.map((t) => (typeof t === 'string' ? t : t.n)),
@@ -978,7 +1138,7 @@ const actions = {
   reload: () => refresh(),
   tab: (el) => { S.tab = el.dataset.v; S.armed = null; render(); },
   gate: () => { S.modal = { type: 'gate', pw: '' }; render(); },
-  logout: () => { setPw(null); S.menu.dirty = false; S.roster.dirty = false; reconcile(); render(); },
+  logout: () => { setPw(null); S.menu.dirty = false; S.roster.dirty = false; if (S.tab === 'menu' || S.tab === 'roster') S.tab = 'order'; reconcile(); render(); },
   closeModal: () => { S.modal = null; render(); },
   // 匯入菜單已經讀進內容時，點到外面不關閉（避免不小心弄丟），要按 ✕ 或「取消」
   overlay: (el, e) => { if (e.target === el && !(S.modal?.type === 'importMenu' && (S.modal.text || S.modal.name))) actions.closeModal(); },
@@ -1037,7 +1197,7 @@ const actions = {
 
   // ---- 開團
   newSession() {
-    S.modal = { type: 'newSession', title: defaultTitle(), shopIds: S.data.shops[0] ? [S.data.shops[0].id] : [], who: '名單上所有人', picked: allPeople(S.data.units) };
+    S.modal = { type: 'newSession', title: defaultTitle(), time: '', shopIds: S.data.shops[0] ? [S.data.shops[0].id] : [], who: '名單上所有人', picked: allPeople(S.data.units) };
     render();
   },
   toggleShop(el) {
@@ -1060,8 +1220,13 @@ const actions = {
     if (!md.title.trim()) return toast('請輸入團名', 'err');
     const pick = md.who === '指定這次的成員';
     if (pick && !md.picked.length) return toast('請至少勾選一位成員，或改選「名單上所有人」', 'err');
-    const id = await run(() => S.backend.createSession(md.title.trim(), md.shopIds, pick ? md.picked : null), '已開團，可以分享連結給同事了');
-    if (id) { S.sid = id; S.modal = null; S.f = newForm(); S.tab = 'order'; reconcile(); render(); }
+    const dl = hasDeadline() ? deadlineFromTime(md.time) : null;
+    const id = await run(async () => {
+      const newId = await S.backend.createSession(md.title.trim(), md.shopIds, pick ? md.picked : null);
+      if (dl) await S.backend.setDeadline(newId, dl.toISOString());
+      return newId;
+    }, '已開團，可以分享連結給同事了');
+    if (id) { S.sid = id; S.modal = null; S.barOpen = false; S.f = newForm(); S.tab = 'order'; reconcile(); render(); }
   },
   editParticipants() {
     const cur = current();
@@ -1091,11 +1256,33 @@ const actions = {
     S.modal.picked = has ? list.filter((p) => !(p.unit === unit && p.name === name)) : [...list, { unit, name }];
     render();
   },
+  toggleBar() { S.barOpen = !S.barOpen; render(); },
+  editDeadline() {
+    const cur = current();
+    const t = cur.deadline ? new Date(cur.deadline) : null;
+    S.modal = { type: 'deadline', time: t && !Number.isNaN(t.getTime()) ? hhmm(t) : '' };
+    render();
+  },
+  dlQuick(el) {
+    if (el.dataset.v === '') { S.modal.time = ''; render(); return; }
+    const d = new Date(Date.now() + Number(el.dataset.v) * 60000);
+    d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5, 0, 0); // 取整到 5 分鐘
+    S.modal.time = hhmm(d);
+    render();
+  },
+  async deadlineSave() {
+    const d = deadlineFromTime(S.modal.time);
+    const ok = await run(() => S.backend.setDeadline(current().id, d ? d.toISOString() : null), d ? `截止時間改成 ${hhmm(d)}` : '已取消截止時間');
+    if (ok) { S.modal = null; render(); }
+  },
   share() {
     const url = `${location.origin}${location.pathname}?g=${encodeURIComponent(current().id)}`;
     copyText(url, '連結已複製，貼到 LINE 就可以了');
   },
-  close: () => run(() => S.backend.setStatus(current().id, 'closed'), '已結束訂購'),
+  close() { S.modal = { type: 'confirmClose' }; render(); },
+  async closeGo() {
+    if (await run(() => S.backend.setStatus(current().id, 'closed'), '已結束訂購')) { S.modal = null; render(); }
+  },
   reopen: () => run(() => S.backend.setStatus(current().id, 'open'), '已重新開放'),
 
   // ---- 訂購
@@ -1107,11 +1294,20 @@ const actions = {
     render();
   },
   pickShop(el) {
-    Object.assign(S.f, { shopId: el.dataset.v, cat: '', q: '', item: '', size: '', sugar: '正常糖', ice: '正常冰', tops: [], note: '', custom: false, cItem: '', cPrice: '', editId: null });
+    Object.assign(S.f, { shopId: el.dataset.v, cat: '', q: '', item: '', size: '', sugar: '', ice: '', tops: [], note: '', custom: false, cItem: '', cPrice: '', editId: null });
     render();
   },
-  pickCat(el) { S.f.cat = el.dataset.v; render(); },
+  pickCat(el) {
+    S.f.cat = el.dataset.v;
+    render();
+    // 往下捲很遠之後換分類，捲回品項最上面
+    const box = document.getElementById('drink');
+    if (box && box.getBoundingClientRect().top < 0) box.scrollIntoView({ block: 'start' });
+  },
+  catScroll(el) { el.parentElement.querySelector('.cats')?.scrollBy({ left: Number(el.dataset.d) * 220, behavior: 'smooth' }); },
+  setView(el) { S.view = el.dataset.v === 'list' ? 'list' : 'grid'; store.set(VIEW_KEY, S.view); render(); },
   pickItem(el) {
+    if (needName()) return;
     const shop = shopOf(current());
     const it = shop.items.find((i) => i.n === el.dataset.v);
     S.f.custom = false;
@@ -1120,6 +1316,7 @@ const actions = {
     render();
   },
   customItem() {
+    if (needName()) return;
     const shop = shopOf(current());
     Object.assign(S.f, { custom: true, item: '', size: S.f.size && shop.sizes.includes(S.f.size) ? S.f.size : shop.sizes[0] ?? '' });
     render();
@@ -1150,6 +1347,10 @@ const actions = {
     } else {
       if (!item) return toast(`請選一個${KIND_LABEL[kind]}`, 'err');
       if (!f.size) return toast('這個規格沒有販售，請換一個規格', 'err');
+    }
+    if (kind === 'drink' && !f.sugar) return toast('請選甜度', 'err');
+    if (kind === 'drink' && !f.ice) return toast('請選冰量', 'err');
+    if (!f.custom) {
       base = shop.items.find((i) => i.n === item).p[shop.sizes.indexOf(f.size)];
     }
     const price = base + tops.reduce((s, t) => s + t.p, 0);
@@ -1203,7 +1404,21 @@ const actions = {
     render();
     document.getElementById('drink')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   },
-  delOrder: (el) => run(() => S.backend.deleteOrder(el.dataset.id), '已刪除這筆訂單'),
+  // 刪除前先確認（以前一按就刪，誰都可能誤刪別人的單）
+  delOrder(el) {
+    const o = S.data.orders.find((x) => x.id === el.dataset.id);
+    if (!o) return;
+    S.modal = { type: 'confirmDel', id: o.id, name: o.name, unit: o.unit, label: drinkLabel(o), price: o.price };
+    render();
+  },
+  async delOrderGo() {
+    const md = S.modal;
+    if (await run(() => S.backend.deleteOrder(md.id), `已刪除 ${md.name} 的 ${md.label}`)) { S.modal = null; render(); }
+  },
+  togglePaid(el) {
+    const paid = el.dataset.v === '1';
+    run(() => S.backend.setPaid(current().id, el.dataset.name, paid), paid ? `${el.dataset.name} 已付款` : `${el.dataset.name} 改回未付`);
+  },
 
   // ---- 彙總
   copySummary() {
@@ -1420,6 +1635,11 @@ const changes = {
     syncUrl();
     render();
   },
+  whoMunit(el) {
+    S.who = { ...S.who, munit: el.value };
+    store.set(WHO_KEY, JSON.stringify(S.who));
+    render();
+  },
   whoUnit(el) {
     S.who = { unit: el.value, name: '' };
     store.set(WHO_KEY, JSON.stringify(S.who));
@@ -1537,6 +1757,11 @@ window.addEventListener('beforeunload', (e) => {
   if (S.pw && (S.menu.dirty || S.roster.dirty)) { e.preventDefault(); e.returnValue = ''; }
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+// 有截止時間時，每 30 秒更新一次倒數
+setInterval(() => {
+  if (document.visibilityState !== 'visible' || composing || S.modal) return;
+  if (S.data && current()?.deadline) render();
+}, 30000);
 
 // ---------------------------------------------------------------- 名單：拖曳調整順序
 
