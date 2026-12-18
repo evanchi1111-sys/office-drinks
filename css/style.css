@@ -1,4 +1,5 @@
-/* 帳本粗框風（Ledger-Brutal）：2px 黑色粗框 + 右下硬陰影 + 方正按鈕；奶油底、帳本綠、青綠、蜜桃色輸入格。
+/* 2026-12-18 起改用「馬卡龍色卡片」：檔案最後兩段會蓋掉上面的配色、框線和陰影。
+   原本的帳本粗框風（Ledger-Brutal）：2px 黑色粗框 + 右下硬陰影 + 方正按鈕；奶油底、帳本綠、青綠、蜜桃色輸入格。
    變數取自「帳本粗框風.css」。手機優先，≥900px 變成左菜單／右訂單兩欄。 */
 :root {
   --bg: #f5f0e4;
@@ -574,3 +575,71 @@ p.who-extra { color: var(--ok-ink); }
 .treat-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .treat-row select, .treat-row input { flex: 1 1 200px; }
 .confirm-list .treat-hint { display: block; font-size: .8rem; }
+
+/* 馬卡龍色卡片（一）：把帳本粗框風的黑粗框、硬陰影、按下去陷進去的效果拿掉，改成柔和卡片 */
+.btn:active:not(:disabled), .cartbar:active, .menu-item:active .tile { transform: scale(.98); }
+.shop-tile.on .tile, .btn.pressed { transform: none; box-shadow: 0 0 0 3px var(--accent); }
+.btn.ghost:hover:not(:disabled), .btn.icon:hover:not(:disabled) { border-color: transparent; }
+input[type=text], input[type=search], input[type=tel], input[type=password], select, textarea { border-radius: calc(var(--r) * .7); border-width: 1px; }
+.chip, .pname, .paid, .seg, .badge, .tag, .shop-tag, .st, .fav-text, .item, .list .mt, .grip, .cat-arr, .warn, .paid-sum, .treat-note, .confirm-list, .imp-sum, .imp-list, .picker-scroll, .member { border-width: 1px; }
+.chip, .pname, .paid { border-radius: 999px; }
+.live::before { border: 0; border-radius: 50%; }
+.member { box-shadow: none; }
+.menu-item .tile::after { border-radius: 50%; }
+.card::before { border-bottom: 0; }
+td { border-top: 1px solid var(--line); }
+tr.tot td { border-top: 2px solid var(--line); }
+th { border-right: 0; }
+.mine-total { border-top: 1px solid var(--line); }
+.menu .cat-h { border-bottom: 1px solid var(--line); }
+.sheet { border-top: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -10px 40px rgb(0 0 0 / .18); }
+.grab { border-radius: 9px; }
+.dialog { border-radius: var(--r); }
+.drag-ghost { box-shadow: 0 12px 30px rgb(0 0 0 / .2) !important; }
+@media (min-width: 900px) {
+  .tab.on { transform: none; box-shadow: none; }
+  .sheet { border: 0; border-radius: var(--r); box-shadow: 0 20px 60px rgb(0 0 0 / .25); }
+}
+@media (min-width: 640px) { .dialog { box-shadow: 0 20px 60px rgb(0 0 0 / .25); } }
+
+/* 馬卡龍色卡片（二）：配色與字體（參考 Kombai Nyra）。淺灰底、白卡片、粉綠／淡紫／蜜桃色塊、黑色按鈕。 */
+:root {
+  --bg: #f2f2f0; --surface: #ffffff; --ink: #151515; --muted: #6b6b6b; --line: #e6e6e3;
+  --hard: #dcdcd8; --shc: rgb(20 20 20 / .07);
+  --accent: #151515; --accent-ink: #ffffff; --teal: #b9e6d3; --mint: #cfeee0; --lav: #e1dbf6;
+  --peach: #ffd8c2; --on-peach: #151515; --input: #f7f7f5; --head: #151515; --head-ink: #ffffff;
+  --total: #eef8f3; --zebra: #f7f7f5;
+  --ok-bg: #cfeee0; --ok-ink: #145238; --warn-bg: #ffe6c7; --warn-ink: #6a3b00; --bad-bg: #ffd3cc; --bad-ink: #8a1c0c;
+  --font: "Plus Jakarta Sans", "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif;
+  --mono: "Plus Jakarta Sans", "Noto Sans TC", sans-serif;
+  --bw: 1px; --sh: 0 2px 10px var(--shc); --r: 18px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121212; --surface: #1d1d1d; --ink: #f2f2f0; --muted: #a8a8a8; --line: #2e2e2e; --hard: #333; --shc: rgb(0 0 0 / .4);
+    --accent: #f2f2f0; --accent-ink: #121212; --teal: #3f7a63; --mint: #24453a; --lav: #3b3554; --peach: #5c3d2e; --on-peach: #f2f2f0;
+    --input: #262626; --head: #2b2b2b; --head-ink: #f2f2f0; --total: #1f2e28; --zebra: #232323;
+    --ok-bg: #24453a; --ok-ink: #cfeee0; --warn-bg: #4d3714; --warn-ink: #ffe6c7; --bad-bg: #5a241b; --bad-ink: #ffd3cc;
+  }
+}
+h1, h2, h3 { letter-spacing: 0; font-weight: 800; }
+.btn { border-radius: 999px; box-shadow: none; }
+.btn.primary { background: var(--accent); }
+.card { padding-top: 30px; }
+.card::before { height: 14px; background: var(--teal); }
+.card.ord-who::before { background: var(--lav); }
+.card.ord-mine::before { background: var(--mint); }
+.card.pending::before { background: var(--peach); }
+.tab.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.shop-tile .tile, .menu-item .tile { border: 0; }
+.shoptabs .shop-tile:nth-child(3n+1) .tile, .menu li:nth-child(3n+1) .menu-item .tile { background: var(--mint); }
+.shoptabs .shop-tile:nth-child(3n+2) .tile, .menu li:nth-child(3n+2) .menu-item .tile { background: var(--lav); }
+.shoptabs .shop-tile:nth-child(3n) .tile, .menu li:nth-child(3n) .menu-item .tile { background: var(--peach); }
+.menu-item:hover .tile { filter: brightness(.97); }
+.menu-item.on .tile { box-shadow: 0 0 0 3px var(--accent); }
+.shop-tile.on .tile { box-shadow: 0 0 0 3px var(--accent); }
+.shop-tile .kind, .shop-tile .kind.d { border-radius: 999px; padding: 1px 8px; }
+.chip.on, .sheet .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.cartbar { border: 0; border-radius: 999px; box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.scroller { border: 0; }
+.mine-total b, .price { font-weight: 800; }
