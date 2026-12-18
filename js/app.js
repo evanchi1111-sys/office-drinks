@@ -88,6 +88,8 @@ function current() {
   return list.find((s) => s.id === S.sid) ?? list.find((s) => s.status === 'open') ?? list[0];
 }
 const allShops = () => S.data?.shops ?? [];
+// 還在訂購中、而且也有這些店家的團（開新團時提醒，避免同一家店開兩團）
+const openSameShop = (ids) => (ids?.length ? sessions().filter((s) => s.status === 'open' && sessionShopIds(s).some((id) => ids.includes(id))) : []);
 // 這個團的店家（主要店家在前），已被刪除的不列出
 const sessionShops = (session) => (session ? sessionShopIds(session).map((id) => allShops().find((s) => s.id === id)).filter(Boolean) : []);
 const shopNames = (session) => sessionShopIds(session)
@@ -823,7 +825,7 @@ function viewShopPicker(shopIds) {
     const on = shopIds.includes(s.id);
     return `<button type="button" class="chip ${on ? 'on' : ''}" data-act="toggleShop" data-id="${esc(s.id)}" aria-pressed="${on}">${KIND_ICON[kindOf(s)]} ${esc(s.name)}</button>`;
   }).join('')}</div>
-  <p class="hint">${shopIds.length > 1 ? `主要店家：${esc(shops.find((s) => s.id === shopIds[0])?.name ?? '')}（同事進來先看到的店）` : '再按其他店家，同一個團就能同時點飲料和餐點。'}</p>`;
+  <p class="hint">${shopIds.length > 1 ? `主要店家：${esc(shops.find((s) => s.id === shopIds[0])?.name ?? '')}（同事進來先看到的店）` : shopIds.length ? '再按其他店家，同一個團就能同時點飲料和餐點。' : '可以選一家，也可以選好幾家（同一個團同時點飲料和餐點）。'}</p>`;
 }
 
 // 誰付錢（開新團、改請客／自費共用）
@@ -869,14 +871,17 @@ function viewModal() {
     return shell('開新團', '選店家（飲料店、餐點店都可以，也能同時選好幾家）和這次參加的人，同事就能用連結點餐。',
       `<label class="lbl">團名</label><input type="text" data-k="nsTitle" data-bind="modal.title" maxlength="60" value="${esc(md.title)}">
       <label class="lbl">店家（可複選）</label>
+      ${shops.length && !md.shopIds.length ? '<div class="warn">👆 請先點選這次要訂的店家（沒有預設，避免開錯店）。</div>' : ''}
       ${viewShopPicker(md.shopIds)}
+      ${openSameShop(md.shopIds).map((s) => `<div class="warn">⚠️ 「${esc(s.title)}」（${esc(shopNames(s))}）還在訂購中，也有這家店。要加點的話，直接到那個團就好。
+        <button type="button" class="link" data-act="gotoSession" data-id="${esc(s.id)}">前往那個團</button></div>`).join('')}
       <label class="lbl">這次要訂的人</label>
       ${chips('modal.who', ['名單上所有人', '指定這次的成員'], md.who)}
       ${md.who === '指定這次的成員' ? viewPicker(md.picked) : ''}
       <p class="hint">開團後，「訂購」和「彙總」會顯示這些人誰還沒訂。</p>
       ${hasDeadline() ? `<label class="lbl">截止時間（選填）</label>${deadlineFields(md)}<p class="hint">時間到了，同事的畫面會停止點餐。</p>` : ''}
       ${hasTreat() ? `<label class="lbl">誰付錢</label>${treatFields(md)}` : ''}`,
-      btn('createSession', '開團', { cls: 'primary', disabled: S.busy || !shops.length || !md.shopIds.length }));
+      btn('closeModal', '取消') + btn('createSession', S.busy ? '開團中…' : !md.shopIds.length ? '請先選店家' : openSameShop(md.shopIds).length ? '還是要另開新團' : '開團', { cls: 'primary', disabled: S.busy || !shops.length || !md.shopIds.length }));
   }
   if (md.type === 'shops') {
     return shell('調整這個團的店家', '勾選這個團有哪些店家。已經有人訂的店家不能移除。',
@@ -1240,7 +1245,13 @@ const actions = {
 
   // ---- 開團
   newSession() {
-    S.modal = { type: 'newSession', title: defaultTitle(), time: '', ...treatInit(), shopIds: S.data.shops[0] ? [S.data.shops[0].id] : [], who: '名單上所有人', picked: allPeople(S.data.units) };
+    S.modal = { type: 'newSession', title: defaultTitle(), time: '', ...treatInit(), shopIds: [], who: '名單上所有人', picked: allPeople(S.data.units) };
+    render();
+  },
+  gotoSession(el) {
+    S.sid = el.dataset.id;
+    S.modal = null; S.barOpen = false; S.f = newForm(); S.armed = null; S.tab = 'order';
+    syncUrl();
     render();
   },
   toggleShop(el) {
@@ -1266,13 +1277,18 @@ const actions = {
     const dl = hasDeadline() ? deadlineFromTime(md.time) : null;
     const treat = hasTreat() ? treatValue(md) : '';
     if (hasTreat() && md.pay === PAY_TREAT && !treat) return toast('請選擇或輸入請客的人', 'err');
+    // 團建好之後，截止時間或請客沒設成功也不要留在開團視窗，免得再按一次又多開一團
+    const miss = [];
     const id = await run(async () => {
       const newId = await S.backend.createSession(md.title.trim(), md.shopIds, pick ? md.picked : null);
-      if (dl) await S.backend.setDeadline(newId, dl.toISOString());
-      if (treat) await S.backend.setTreat(newId, treat);
+      if (dl) await S.backend.setDeadline(newId, dl.toISOString()).catch(() => miss.push('截止時間'));
+      if (treat) await S.backend.setTreat(newId, treat).catch(() => miss.push('請客的人'));
       return newId;
     }, treat ? `已開團（${treat} 請客），可以分享連結給同事了` : '已開團，可以分享連結給同事了');
-    if (id) { S.sid = id; S.modal = null; S.barOpen = false; S.f = newForm(); S.tab = 'order'; reconcile(); render(); }
+    if (id) {
+      S.sid = id; S.modal = null; S.barOpen = false; S.f = newForm(); S.tab = 'order'; reconcile(); render();
+      if (miss.length) toast(`團已開好，但${miss.join('、')}沒有設定成功，請到「⚙️ 管理」再設一次`, 'err');
+    }
   },
   editParticipants() {
     const cur = current();
